@@ -364,7 +364,9 @@ export const registrarCursosDinamicos = (docs = []) => {
   (Array.isArray(docs) ? docs : []).forEach((doc) => {
     if (!doc?.id) return;
     const titulo = String(doc.titulo || 'Curso sin título').trim();
-    const autor = String(doc.autor || 'La Fortuna').trim();
+    const autorTexto = String(doc.autor || 'La Fortuna').trim();
+    const autorExistente = cursos.find((curso) => normalizar(curso.autor) === normalizar(autorTexto));
+    const autor = autorExistente ? autorExistente.autor : autorTexto;
     const ejes = Array.isArray(doc.ejes) ? doc.ejes.filter(Boolean) : [];
     const tags = Array.isArray(doc.tags) ? doc.tags.filter(Boolean) : [];
     const acceso = doc.acceso === 'todos' ? 'todos' : 'academia';

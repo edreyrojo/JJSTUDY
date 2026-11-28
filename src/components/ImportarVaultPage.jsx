@@ -17,6 +17,8 @@ import {
   obtenerArchivoDrive
 } from '../utils/driveVideo';
 import { extraerDriveId } from '../utils/rutasAprendizaje';
+import { FACETAS } from '../data/vaultIndex';
+import { normalizar } from '../data/taxonomia';
 
 const notify = (texto, icono = 'success') => Swal.fire({
   text: texto,
@@ -39,6 +41,22 @@ const separarLista = (texto = '') => String(texto)
 
 const totalVideosDeCurso = (curso) => (Array.isArray(curso?.volumenes) ? curso.volumenes : [])
   .reduce((total, volumen) => total + (Array.isArray(volumen?.partes) ? volumen.partes.length : 0), 0);
+
+// Distancia de edición simple para detectar errores como Josef/Jozef.
+const distanciaLevenshtein = (a = '', b = '') => {
+  const fila = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i += 1) {
+    let anterior = fila[0];
+    fila[0] = i;
+    for (let j = 1; j <= b.length; j += 1) {
+      const actual = fila[j];
+      const costo = a[i - 1] === b[j - 1] ? 0 : 1;
+      fila[j] = Math.min(fila[j] + 1, fila[j - 1] + 1, anterior + costo);
+      anterior = actual;
+    }
+  }
+  return fila[b.length];
+};
 
 const ImportarVaultPage = () => {
   const [links, setLinks] = useState('');
@@ -80,6 +98,43 @@ const ImportarVaultPage = () => {
     () => videos.filter((video) => video.incluido),
     [videos]
   );
+
+  const autoresExistentes = useMemo(() => {
+    const valores = [
+      ...(FACETAS.AUTORES || []).map((autorFaceta) => autorFaceta.valor),
+      ...cursos.map((curso) => curso.autor)
+    ].filter(Boolean);
+    return [...new Set(valores)].sort((a, b) => a.localeCompare(b, 'es'));
+  }, [cursos]);
+
+  const resolverAutor = async (texto) => {
+    const limpio = String(texto || '').trim() || 'La Fortuna';
+    const norm = normalizar(limpio);
+    const exacto = autoresExistentes.find((nombre) => normalizar(nombre) === norm);
+    if (exacto) return exacto;
+
+    const cercano = autoresExistentes.find((nombre) => {
+      const candidato = normalizar(nombre);
+      return candidato.length >= 4
+        && norm.length >= 4
+        && distanciaLevenshtein(candidato, norm) <= 2;
+    });
+    if (!cercano) return limpio;
+
+    const res = await Swal.fire({
+      title: '¿Usar el autor existente?',
+      html: `Escribiste <b>${limpio}</b>, pero ya existe <b>${cercano}</b>.<br/>¿Quieres integrarlo con ese autor?`,
+      icon: 'question',
+      showCancelButton: true,
+      background: '#0a0a0a',
+      color: '#fff',
+      confirmButtonColor: '#d4af37',
+      cancelButtonColor: '#333',
+      confirmButtonText: 'Usar existente',
+      cancelButtonText: 'Mantener mi texto'
+    });
+    return res.isConfirmed ? cercano : limpio;
+  };
 
   const volumenesDetectados = useMemo(() => {
     const grupos = new Map();
@@ -192,12 +247,13 @@ const ImportarVaultPage = () => {
       }))
     }));
 
+    const autorFinal = await resolverAutor(autor);
     setImportando(true);
     try {
       const cursoRef = doc(collection(db, 'cursosVault'));
       await setDoc(cursoRef, {
         titulo: nombreCurso,
-        autor: autor.trim() || 'La Fortuna',
+        autor: autorFinal,
         ejes: separarLista(ejes),
         tags: separarLista(etiquetas),
         acceso: acceso === 'todos' ? 'todos' : 'academia',
@@ -240,6 +296,34 @@ const ImportarVaultPage = () => {
       );
     } finally {
       setImportando(false);
+    }
+  };
+
+  const editarAutor = async (curso) => {
+    const res = await Swal.fire({
+      title: 'Editar autor',
+      input: 'text',
+      inputValue: curso.autor || '',
+      inputLabel: 'Autor o academia (elige uno existente)',
+      inputAttributes: { list: 'autores-vault' },
+      showCancelButton: true,
+      background: '#0a0a0a',
+      color: '#fff',
+      confirmButtonColor: '#d4af37',
+      cancelButtonColor: '#333',
+      confirmButtonText: 'Guardar',
+      cancelButtonText: 'Cancelar'
+    });
+    if (!res.isConfirmed) return;
+    const autorFinal = await resolverAutor(res.value);
+    try {
+      await updateDoc(doc(db, 'cursosVault', curso.id), {
+        autor: autorFinal,
+        actualizadoEn: hoyIso()
+      });
+      notify(`Autor actualizado a ${autorFinal}`);
+    } catch (error) {
+      notify(`No se pudo actualizar: ${error.message}`, 'error');
     }
   };
 
@@ -314,7 +398,15 @@ const ImportarVaultPage = () => {
                 </label>
                 <label style={s.field}>
                   <span style={s.label}>AUTOR / ACADEMIA</span>
-                  <input value={autor} onChange={(e) => setAutor(e.target.value)} placeholder="La Fortuna" style={s.input} />
+                  <input
+                    list="autores-vault"
+                    value={autor}
+                    onChange={(e) => setAutor(e.target.value)}
+                    placeholder="Escribe o elige un autor"
+                    autoComplete="off"
+                    style={s.input}
+                  />
+                  <small style={s.fieldHint}>Elige uno existente para no crear un autor duplicado.</small>
                 </label>
                 <label style={s.field}>
                   <span style={s.label}>VOLUMEN (SI ES UNA SOLA CARPETA)</span>
@@ -419,6 +511,9 @@ const ImportarVaultPage = () => {
                   {' '}{curso.acceso === 'todos' ? 'Todos los validados' : 'Liberable por academia'}
                 </small>
               </div>
+              <button type="button" onClick={() => editarAutor(curso)} style={s.editBtn} title="Editar autor">
+                <VaultIcon name="edit" size={14} />
+              </button>
               <button type="button" onClick={() => eliminarCurso(curso)} style={s.trashBtn} title="Eliminar curso">
                 <VaultIcon name="trash" size={14} />
               </button>
@@ -430,6 +525,10 @@ const ImportarVaultPage = () => {
           “Liberable por academia”, adminístralos en Estructuras → Contenido.
         </p>
       </section>
+
+      <datalist id="autores-vault">
+        {autoresExistentes.map((nombre) => <option key={nombre} value={nombre} />)}
+      </datalist>
     </div>
   );
 };
@@ -452,6 +551,7 @@ const s = {
   formGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '8px' },
   field: { display: 'flex', flexDirection: 'column', gap: '3px', minWidth: 0 },
   label: { color: '#888', fontSize: '0.56rem', fontWeight: 700, letterSpacing: '0.5px' },
+  fieldHint: { color: '#666', fontSize: '0.55rem', lineHeight: 1.3 },
   input: { width: '100%', background: '#000', border: '1px solid #333', color: '#fff', borderRadius: '6px', padding: '8px', fontSize: '0.72rem', outline: 'none', boxSizing: 'border-box' },
   empty: { textAlign: 'center', padding: '38px 16px', color: '#777', border: '1px dashed #242424', borderRadius: '10px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '7px', fontSize: '0.7rem' },
   volume: { border: '1px solid #1e1e1e', borderRadius: '8px', padding: '8px', marginBottom: '8px', background: '#070707' },
@@ -463,6 +563,7 @@ const s = {
   courseList: { display: 'flex', flexDirection: 'column', gap: '5px' },
   courseRow: { display: 'flex', alignItems: 'center', gap: '8px', background: '#0d0d0d', border: '1px solid #1c1c1c', borderRadius: '7px', padding: '8px 9px' },
   courseInfo: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '2px' },
+  editBtn: { background: 'rgba(212,175,55,0.06)', border: '1px solid rgba(212,175,55,0.3)', color: '#d4af37', borderRadius: '5px', padding: '6px', display: 'flex', cursor: 'pointer', flexShrink: 0 },
   trashBtn: { background: 'rgba(255,107,107,0.06)', border: '1px solid rgba(255,107,107,0.3)', color: '#ff6b6b', borderRadius: '5px', padding: '6px', display: 'flex', cursor: 'pointer', flexShrink: 0 }
 };
 
