@@ -17,7 +17,7 @@ import {
   obtenerArchivoDrive
 } from '../utils/driveVideo';
 import { extraerDriveId } from '../utils/rutasAprendizaje';
-import { FACETAS } from '../data/vaultIndex';
+import { CURSOS, FACETAS } from '../data/vaultIndex';
 import { normalizar } from '../data/taxonomia';
 import { useDialogA11y } from '../hooks/useDialogA11y';
 
@@ -35,10 +35,106 @@ const notify = (texto, icono = 'success') => Swal.fire({
 
 const hoyIso = () => new Date().toISOString();
 
-const separarLista = (texto = '') => String(texto)
-  .split(',')
-  .map((item) => item.trim().toUpperCase())
-  .filter(Boolean);
+const normalizarOpcion = (valor = '') => String(valor).trim().toUpperCase();
+
+const MultiSelect = ({ label, value, onChange, options, placeholder }) => {
+  const [texto, setTexto] = useState('');
+  const [abierto, setAbierto] = useState(false);
+  const termino = normalizar(texto);
+  const yaSeleccionado = (opcion) => value.some((item) => normalizar(item) === normalizar(opcion));
+  const disponibles = options
+    .filter((opcion) => !yaSeleccionado(opcion))
+    .filter((opcion) => !termino || normalizar(opcion).includes(termino))
+    .slice(0, 14);
+  const puedeCrear = Boolean(texto.trim())
+    && !yaSeleccionado(texto)
+    && !options.some((opcion) => normalizar(opcion) === termino);
+
+  const agregar = (valor) => {
+    const opcion = normalizarOpcion(valor);
+    if (!opcion) return;
+    if (!yaSeleccionado(opcion)) onChange([...value, opcion]);
+    setTexto('');
+    setAbierto(true);
+  };
+
+  const quitar = (opcion) => onChange(value.filter((item) => item !== opcion));
+
+  return (
+    <div style={s.field}>
+      <span style={s.label}>{label}</span>
+      <div
+        style={s.multiBox}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setAbierto(false);
+        }}
+      >
+        {value.map((opcion) => (
+          <span key={opcion} style={s.chip}>
+            {opcion}
+            <button
+              type="button"
+              onClick={() => quitar(opcion)}
+              style={s.chipX}
+              aria-label={`Quitar ${opcion}`}
+            >
+              ×
+            </button>
+          </span>
+        ))}
+        <input
+          value={texto}
+          onFocus={() => setAbierto(true)}
+          onChange={(event) => {
+            setTexto(event.target.value);
+            setAbierto(true);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' || event.key === ',') {
+              event.preventDefault();
+              agregar(texto);
+            } else if (event.key === 'Backspace' && !texto && value.length > 0) {
+              quitar(value[value.length - 1]);
+            } else if (event.key === 'Escape') {
+              setAbierto(false);
+            }
+          }}
+          placeholder={value.length ? '' : placeholder}
+          style={s.multiInput}
+          role="combobox"
+          aria-expanded={abierto}
+          aria-autocomplete="list"
+        />
+        {abierto && (disponibles.length > 0 || puedeCrear) && (
+          <div style={s.multiList} role="listbox">
+            {puedeCrear && (
+              <button
+                type="button"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => agregar(texto)}
+                style={s.multiOption}
+              >
+                Agregar «{normalizarOpcion(texto)}»
+              </button>
+            )}
+            {disponibles.map((opcion) => (
+              <button
+                key={opcion}
+                type="button"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => agregar(opcion)}
+                style={s.multiOption}
+              >
+                {opcion}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      <small style={s.fieldHint}>Escribe o elige varias opciones de la lista.</small>
+    </div>
+  );
+};
 
 const totalVideosDeCurso = (curso) => (Array.isArray(curso?.volumenes) ? curso.volumenes : [])
   .reduce((total, volumen) => total + (Array.isArray(volumen?.partes) ? volumen.partes.length : 0), 0);
@@ -65,8 +161,8 @@ const ImportarVaultPage = () => {
   const [carpetaRaiz, setCarpetaRaiz] = useState('');
   const [titulo, setTitulo] = useState('');
   const [autor, setAutor] = useState('');
-  const [ejes, setEjes] = useState('');
-  const [etiquetas, setEtiquetas] = useState('');
+  const [ejes, setEjes] = useState([]);
+  const [etiquetas, setEtiquetas] = useState([]);
   const [volumenNombre, setVolumenNombre] = useState('Contenido');
   const [mostrarVolumenes, setMostrarVolumenes] = useState(false);
   const [acceso, setAcceso] = useState('academia');
@@ -110,6 +206,22 @@ const ImportarVaultPage = () => {
       ...(FACETAS.AUTORES || []).map((autorFaceta) => autorFaceta.valor),
       ...cursos.map((curso) => curso.autor)
     ].filter(Boolean);
+    return [...new Set(valores)].sort((a, b) => a.localeCompare(b, 'es'));
+  }, [cursos]);
+
+  const ejesDisponibles = useMemo(() => {
+    const valores = [
+      ...CURSOS.flatMap((curso) => (Array.isArray(curso.ejes) ? curso.ejes : [])),
+      ...cursos.flatMap((curso) => (Array.isArray(curso.ejes) ? curso.ejes : []))
+    ].map(normalizarOpcion).filter(Boolean);
+    return [...new Set(valores)].sort((a, b) => a.localeCompare(b, 'es'));
+  }, [cursos]);
+
+  const etiquetasDisponibles = useMemo(() => {
+    const valores = [
+      ...(FACETAS.ETIQUETAS || []).map((etiqueta) => etiqueta.valor),
+      ...cursos.flatMap((curso) => (Array.isArray(curso.tags) ? curso.tags : []))
+    ].map(normalizarOpcion).filter(Boolean);
     return [...new Set(valores)].sort((a, b) => a.localeCompare(b, 'es'));
   }, [cursos]);
 
@@ -264,8 +376,8 @@ const ImportarVaultPage = () => {
       await setDoc(cursoRef, {
         titulo: nombreCurso,
         autor: autorFinal,
-        ejes: separarLista(ejes),
-        tags: separarLista(etiquetas),
+        ejes,
+        tags: etiquetas,
         acceso: acceso === 'todos' ? 'todos' : 'academia',
         origen: carpetaRaiz ? 'drive-carpeta' : 'drive-enlaces',
         mostrarVolumenes: volumenes.length > 1 ? true : mostrarVolumenes,
@@ -291,8 +403,8 @@ const ImportarVaultPage = () => {
       setVideos([]);
       setCarpetaRaiz('');
       setTitulo('');
-      setEjes('');
-      setEtiquetas('');
+      setEjes([]);
+      setEtiquetas([]);
       setVolumenNombre('Contenido');
       setMostrarVolumenes(false);
       setAcceso('academia');
@@ -317,8 +429,8 @@ const ImportarVaultPage = () => {
       titulo: curso.titulo || '',
       autor: curso.autor || '',
       acceso: curso.acceso === 'todos' ? 'todos' : 'academia',
-      ejes: (curso.ejes || []).join(', '),
-      etiquetas: (curso.tags || []).join(', '),
+      ejes: Array.isArray(curso.ejes) ? [...curso.ejes] : [],
+      etiquetas: Array.isArray(curso.tags) ? [...curso.tags] : [],
       mostrarVolumenes: curso.mostrarVolumenes === true,
       volumenes: (curso.volumenes || []).map((volumen) => ({
         id: volumen.id || '',
@@ -386,8 +498,8 @@ const ImportarVaultPage = () => {
         titulo: tituloFinal,
         autor: autorFinal,
         acceso: editDraft.acceso === 'todos' ? 'todos' : 'academia',
-        ejes: separarLista(editDraft.ejes),
-        tags: separarLista(editDraft.etiquetas),
+        ejes: editDraft.ejes,
+        tags: editDraft.etiquetas,
         mostrarVolumenes: volumenes.length > 1 ? true : editDraft.mostrarVolumenes,
         volumenes,
         actualizadoEn: hoyIso()
@@ -515,14 +627,20 @@ const ImportarVaultPage = () => {
                     </select>
                   </label>
                 )}
-                <label style={s.field}>
-                  <span style={s.label}>EJES (SEPARADOS POR COMA)</span>
-                  <input value={ejes} onChange={(e) => setEjes(e.target.value)} placeholder="NO GI, ESCAPES" style={s.input} />
-                </label>
-                <label style={s.field}>
-                  <span style={s.label}>ETIQUETAS (SEPARADAS POR COMA)</span>
-                  <input value={etiquetas} onChange={(e) => setEtiquetas(e.target.value)} placeholder="SEMINARIO, DEFENSA PERSONAL" style={s.input} />
-                </label>
+                <MultiSelect
+                  label="EJES"
+                  value={ejes}
+                  onChange={setEjes}
+                  options={ejesDisponibles}
+                  placeholder="NO GI, ESCAPES..."
+                />
+                <MultiSelect
+                  label="ETIQUETAS"
+                  value={etiquetas}
+                  onChange={setEtiquetas}
+                  options={etiquetasDisponibles}
+                  placeholder="SEMINARIO, DEFENSA PERSONAL..."
+                />
               </div>
               <p style={s.help}>
                 {acceso === 'academia'
@@ -658,22 +776,20 @@ const ImportarVaultPage = () => {
                     <option value="todos">Visible para todos los validados</option>
                   </select>
                 </label>
-                <label style={s.field}>
-                  <span style={s.label}>EJES (SEPARADOS POR COMA)</span>
-                  <input
-                    value={editDraft.ejes}
-                    onChange={(e) => actualizarEdit('ejes', e.target.value)}
-                    style={s.input}
-                  />
-                </label>
-                <label style={s.field}>
-                  <span style={s.label}>ETIQUETAS (SEPARADAS POR COMA)</span>
-                  <input
-                    value={editDraft.etiquetas}
-                    onChange={(e) => actualizarEdit('etiquetas', e.target.value)}
-                    style={s.input}
-                  />
-                </label>
+                <MultiSelect
+                  label="EJES"
+                  value={editDraft.ejes}
+                  onChange={(valor) => actualizarEdit('ejes', valor)}
+                  options={ejesDisponibles}
+                  placeholder="NO GI, ESCAPES..."
+                />
+                <MultiSelect
+                  label="ETIQUETAS"
+                  value={editDraft.etiquetas}
+                  onChange={(valor) => actualizarEdit('etiquetas', valor)}
+                  options={etiquetasDisponibles}
+                  placeholder="SEMINARIO, DEFENSA PERSONAL..."
+                />
                 <label style={s.checkField}>
                   <input
                     type="checkbox"
@@ -766,6 +882,12 @@ const s = {
   fieldHint: { color: '#666', fontSize: '0.55rem', lineHeight: 1.3 },
   checkField: { display: 'flex', alignItems: 'center', gap: '6px', color: '#ccc', fontSize: '0.63rem', paddingTop: '14px' },
   input: { width: '100%', background: '#000', border: '1px solid #333', color: '#fff', borderRadius: '6px', padding: '8px', fontSize: '0.72rem', outline: 'none', boxSizing: 'border-box' },
+  multiBox: { position: 'relative', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px', minHeight: '36px', background: '#000', border: '1px solid #333', borderRadius: '6px', padding: '4px 6px', boxSizing: 'border-box' },
+  multiInput: { flex: '1 1 80px', minWidth: '70px', background: 'transparent', border: 'none', outline: 'none', color: '#fff', fontSize: '0.7rem', padding: '3px 1px' },
+  chip: { display: 'inline-flex', alignItems: 'center', gap: '3px', background: 'rgba(212,175,55,0.14)', border: '1px solid rgba(212,175,55,0.35)', color: '#d4af37', borderRadius: '4px', padding: '2px 5px', fontSize: '0.58rem', fontWeight: 700 },
+  chipX: { background: 'transparent', border: 'none', color: '#d4af37', cursor: 'pointer', fontSize: '0.7rem', lineHeight: 1, padding: 0 },
+  multiList: { position: 'absolute', top: 'calc(100% + 3px)', left: 0, right: 0, zIndex: 80, background: '#0b0b0b', border: '1px solid #333', borderRadius: '6px', maxHeight: '180px', overflowY: 'auto', boxShadow: '0 8px 20px rgba(0,0,0,0.6)' },
+  multiOption: { display: 'block', width: '100%', textAlign: 'left', background: 'transparent', border: 'none', borderBottom: '1px solid #161616', color: '#ddd', padding: '7px 8px', fontSize: '0.66rem', cursor: 'pointer' },
   empty: { textAlign: 'center', padding: '38px 16px', color: '#777', border: '1px dashed #242424', borderRadius: '10px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '7px', fontSize: '0.7rem' },
   volume: { border: '1px solid #1e1e1e', borderRadius: '8px', padding: '8px', marginBottom: '8px', background: '#070707' },
   volumeHead: { display: 'flex', justifyContent: 'space-between', gap: '8px', color: '#d4af37', fontSize: '0.67rem', marginBottom: '6px' },
