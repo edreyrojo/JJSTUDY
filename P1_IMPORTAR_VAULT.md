@@ -37,7 +37,8 @@ registros a medias.
        solo a una sede.
      - **Visible para todos los validados**: aparece de inmediato en el Mapa
        y la Búsqueda para todos.
-   - **Ejes y etiquetas** (separados por coma) para la búsqueda.
+   - **Ejes y etiquetas**: selectores múltiples. Puedes escribir una opción
+     nueva o elegir varias de la lista de ejes/etiquetas existentes.
    - **Mostrar volumen/carpeta en el mapa**: desactivado por defecto cuando hay
      un solo grupo, para que los videos aparezcan directo bajo el curso.
 5. Pulsa **IMPORTAR**.
@@ -52,8 +53,8 @@ sin editar código ni volver a desplegar.
   bajo el curso, sin la entrada “Contenido”. Puedes activar el volumen desde
   el importador o desde el editor del curso.
 - El botón de **lápiz** en Cursos importados abre un editor completo:
-  título, autor, acceso, ejes, etiquetas, nombre del volumen y nombres de los
-  videos.
+  título, autor, acceso, ejes y etiquetas (con selectores múltiples), nombre
+  del volumen y nombres de los videos.
 - Sus videos usan el reproductor nativo de Drive, con búsqueda exacta de
   tiempo y marcas globales.
 - En **Estructuras → Contenido** puedes liberarlo a una academia o a una sede
