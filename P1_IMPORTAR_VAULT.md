@@ -38,6 +38,8 @@ registros a medias.
      - **Visible para todos los validados**: aparece de inmediato en el Mapa
        y la Búsqueda para todos.
    - **Ejes y etiquetas** (separados por coma) para la búsqueda.
+   - **Mostrar volumen/carpeta en el mapa**: desactivado por defecto cuando hay
+     un solo grupo, para que los videos aparezcan directo bajo el curso.
 5. Pulsa **IMPORTAR**.
 
 El curso se guarda en Firestore (`cursosVault`) y se suma al índice del Vault
@@ -46,6 +48,12 @@ sin editar código ni volver a desplegar.
 ## 4. Qué pasa después
 
 - Aparece en **Mapa** y **Búsqueda** como un curso normal.
+- Si el curso tiene **un solo volumen**, el mapa muestra los videos directo
+  bajo el curso, sin la entrada “Contenido”. Puedes activar el volumen desde
+  el importador o desde el editor del curso.
+- El botón de **lápiz** en Cursos importados abre un editor completo:
+  título, autor, acceso, ejes, etiquetas, nombre del volumen y nombres de los
+  videos.
 - Sus videos usan el reproductor nativo de Drive, con búsqueda exacta de
   tiempo y marcas globales.
 - En **Estructuras → Contenido** puedes liberarlo a una academia o a una sede
@@ -71,9 +79,11 @@ sin editar código ni volver a desplegar.
   referrer a `jjstudy.vercel.app`. Si cambias de dominio, hay que actualizar
   la restricción de la clave en Google Cloud.
 - Si borras un curso importado, los videos **no** se borran de Drive.
-- Reimportar un curso crea un ID nuevo. Si estaba liberado a una academia,
-  vuelve a liberarlo (o edita el curso en lugar de borrarlo, cuando exista esa
-  opción).
+- Para cambiar el título, autor, acceso, etiquetas o nombres de videos usa el
+  botón de **lápiz** del curso; no hace falta borrar y reimportar (reimportar
+  crea un ID nuevo y pierde la liberación a academias).
+- El autor es un combobox: puedes escribir o elegir uno existente. Si escribes
+  un nombre muy parecido a uno existente, la app te propone integrarlo.
 
 ## 7. Técnico
 
