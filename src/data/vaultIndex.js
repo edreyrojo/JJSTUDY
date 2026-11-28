@@ -384,6 +384,11 @@ export const registrarCursosDinamicos = (docs = []) => {
     };
 
     const volumenes = Array.isArray(doc.volumenes) ? doc.volumenes : [];
+    // Un solo volumen se considera una división interna: el mapa muestra los
+    // videos directamente bajo el curso. Con varias carpetas sí se muestran.
+    cursoObj.mostrarVolumenes = typeof doc.mostrarVolumenes === 'boolean'
+      ? doc.mostrarVolumenes
+      : volumenes.length > 1;
     volumenes.forEach((volumen, vIndex) => {
       const volumenId = volumen?.id || `${cursoObj.id}-V${vIndex + 1}`;
       const volumenNombre = volumen?.nombre || `Volumen ${vIndex + 1}`;

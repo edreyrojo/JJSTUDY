@@ -19,6 +19,7 @@ import {
 import { extraerDriveId } from '../utils/rutasAprendizaje';
 import { FACETAS } from '../data/vaultIndex';
 import { normalizar } from '../data/taxonomia';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 
 const notify = (texto, icono = 'success') => Swal.fire({
   text: texto,
@@ -67,12 +68,17 @@ const ImportarVaultPage = () => {
   const [ejes, setEjes] = useState('');
   const [etiquetas, setEtiquetas] = useState('');
   const [volumenNombre, setVolumenNombre] = useState('Contenido');
+  const [mostrarVolumenes, setMostrarVolumenes] = useState(false);
   const [acceso, setAcceso] = useState('academia');
   const [academiaDestino, setAcademiaDestino] = useState('');
   const [academias, setAcademias] = useState([]);
   const [videos, setVideos] = useState([]);
   const [importando, setImportando] = useState(false);
   const [cursos, setCursos] = useState([]);
+  const [cursoEditando, setCursoEditando] = useState(null);
+  const [editDraft, setEditDraft] = useState(null);
+  const [guardandoEdicion, setGuardandoEdicion] = useState(false);
+  const editDialogRef = useDialogA11y(Boolean(cursoEditando), () => setCursoEditando(null));
 
   useEffect(() => {
     const unsub = onSnapshot(
@@ -203,6 +209,10 @@ const ImportarVaultPage = () => {
 
       setVideos(lista);
       setCarpetaRaiz(carpetaPrincipal);
+      const subcarpetas = new Set(
+        lista.map((video) => video.carpeta).filter((carpeta) => carpeta && carpeta !== carpetaPrincipal)
+      );
+      setMostrarVolumenes(subcarpetas.size > 0);
       if (!titulo && carpetaPrincipal) setTitulo(carpetaPrincipal);
       if (!autor) setAutor('La Fortuna');
       if (lista.length === 0) {
@@ -258,6 +268,7 @@ const ImportarVaultPage = () => {
         tags: separarLista(etiquetas),
         acceso: acceso === 'todos' ? 'todos' : 'academia',
         origen: carpetaRaiz ? 'drive-carpeta' : 'drive-enlaces',
+        mostrarVolumenes: volumenes.length > 1 ? true : mostrarVolumenes,
         volumenes,
         creadoPor: auth.currentUser?.uid || '',
         creadoEn: hoyIso(),
@@ -283,6 +294,7 @@ const ImportarVaultPage = () => {
       setEjes('');
       setEtiquetas('');
       setVolumenNombre('Contenido');
+      setMostrarVolumenes(false);
       setAcceso('academia');
       setAcademiaDestino('');
       setAutor('');
@@ -299,31 +311,94 @@ const ImportarVaultPage = () => {
     }
   };
 
-  const editarAutor = async (curso) => {
-    const res = await Swal.fire({
-      title: 'Editar autor',
-      input: 'text',
-      inputValue: curso.autor || '',
-      inputLabel: 'Autor o academia (elige uno existente)',
-      inputAttributes: { list: 'autores-vault' },
-      showCancelButton: true,
-      background: '#0a0a0a',
-      color: '#fff',
-      confirmButtonColor: '#d4af37',
-      cancelButtonColor: '#333',
-      confirmButtonText: 'Guardar',
-      cancelButtonText: 'Cancelar'
+  const abrirEditor = (curso) => {
+    setCursoEditando(curso);
+    setEditDraft({
+      titulo: curso.titulo || '',
+      autor: curso.autor || '',
+      acceso: curso.acceso === 'todos' ? 'todos' : 'academia',
+      ejes: (curso.ejes || []).join(', '),
+      etiquetas: (curso.tags || []).join(', '),
+      mostrarVolumenes: curso.mostrarVolumenes === true,
+      volumenes: (curso.volumenes || []).map((volumen) => ({
+        id: volumen.id || '',
+        nombre: volumen.nombre || '',
+        partes: (volumen.partes || []).map((parte) => ({ ...parte }))
+      }))
     });
-    if (!res.isConfirmed) return;
-    const autorFinal = await resolverAutor(res.value);
+  };
+
+  const actualizarEdit = (campo, valor) => {
+    setEditDraft((prev) => (prev ? { ...prev, [campo]: valor } : prev));
+  };
+
+  const actualizarVolumen = (indice, valor) => {
+    setEditDraft((prev) => {
+      if (!prev) return prev;
+      const volumenes = prev.volumenes.map((volumen, i) => (
+        i === indice ? { ...volumen, nombre: valor } : volumen
+      ));
+      return { ...prev, volumenes };
+    });
+  };
+
+  const actualizarParte = (indiceVolumen, indiceParte, valor) => {
+    setEditDraft((prev) => {
+      if (!prev) return prev;
+      const volumenes = prev.volumenes.map((volumen, i) => {
+        if (i !== indiceVolumen) return volumen;
+        return {
+          ...volumen,
+          partes: volumen.partes.map((parte, j) => (
+            j === indiceParte ? { ...parte, nombre: valor } : parte
+          ))
+        };
+      });
+      return { ...prev, volumenes };
+    });
+  };
+
+  const guardarEdicion = async () => {
+    if (!cursoEditando || !editDraft) return;
+    const tituloFinal = editDraft.titulo.trim();
+    if (!tituloFinal) return notify('Escribe el título del curso.', 'error');
+
+    const volumenes = editDraft.volumenes
+      .map((volumen, indice) => ({
+        ...volumen,
+        id: volumen.id || `V${indice + 1}`,
+        nombre: (volumen.nombre || '').trim() || `Volumen ${indice + 1}`,
+        partes: volumen.partes
+          .filter((parte) => parte.id)
+          .map((parte) => ({
+            ...parte,
+            nombre: (parte.nombre || '').trim() || 'Video sin título'
+          }))
+      }))
+      .filter((volumen) => volumen.partes.length > 0);
+
+    if (volumenes.length === 0) return notify('El curso debe tener al menos un video.', 'error');
+
+    setGuardandoEdicion(true);
     try {
-      await updateDoc(doc(db, 'cursosVault', curso.id), {
+      const autorFinal = await resolverAutor(editDraft.autor);
+      await updateDoc(doc(db, 'cursosVault', cursoEditando.id), {
+        titulo: tituloFinal,
         autor: autorFinal,
+        acceso: editDraft.acceso === 'todos' ? 'todos' : 'academia',
+        ejes: separarLista(editDraft.ejes),
+        tags: separarLista(editDraft.etiquetas),
+        mostrarVolumenes: volumenes.length > 1 ? true : editDraft.mostrarVolumenes,
+        volumenes,
         actualizadoEn: hoyIso()
       });
-      notify(`Autor actualizado a ${autorFinal}`);
+      notify('Curso actualizado');
+      setCursoEditando(null);
+      setEditDraft(null);
     } catch (error) {
       notify(`No se pudo actualizar: ${error.message}`, 'error');
+    } finally {
+      setGuardandoEdicion(false);
     }
   };
 
@@ -412,6 +487,14 @@ const ImportarVaultPage = () => {
                   <span style={s.label}>VOLUMEN (SI ES UNA SOLA CARPETA)</span>
                   <input value={volumenNombre} onChange={(e) => setVolumenNombre(e.target.value)} placeholder="Contenido" style={s.input} />
                 </label>
+                <label style={s.checkField}>
+                  <input
+                    type="checkbox"
+                    checked={mostrarVolumenes}
+                    onChange={(e) => setMostrarVolumenes(e.target.checked)}
+                  />
+                  <span>Mostrar volumen/carpeta en el mapa</span>
+                </label>
                 <label style={s.field}>
                   <span style={s.label}>ACCESO</span>
                   <select value={acceso} onChange={(e) => setAcceso(e.target.value)} style={s.input}>
@@ -445,6 +528,7 @@ const ImportarVaultPage = () => {
                 {acceso === 'academia'
                   ? 'Puedes liberarlo ahora a una academia o después en Estructuras → Contenido (también por sede).'
                   : 'Todos los usuarios validados podrán abrirlo desde el Mapa y la Búsqueda.'}
+                {' '}Si hay varias subcarpetas, sus volúmenes se muestran siempre para separar el contenido.
               </p>
             </>
           )}
@@ -511,7 +595,7 @@ const ImportarVaultPage = () => {
                   {' '}{curso.acceso === 'todos' ? 'Todos los validados' : 'Liberable por academia'}
                 </small>
               </div>
-              <button type="button" onClick={() => editarAutor(curso)} style={s.editBtn} title="Editar autor">
+              <button type="button" onClick={() => abrirEditor(curso)} style={s.editBtn} title="Editar curso">
                 <VaultIcon name="edit" size={14} />
               </button>
               <button type="button" onClick={() => eliminarCurso(curso)} style={s.trashBtn} title="Eliminar curso">
@@ -525,6 +609,124 @@ const ImportarVaultPage = () => {
           “Liberable por academia”, adminístralos en Estructuras → Contenido.
         </p>
       </section>
+
+      {cursoEditando && editDraft && (
+        <div style={s.modalOverlay}>
+          <div
+            ref={editDialogRef}
+            tabIndex={-1}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Editar curso"
+            style={s.modal}
+          >
+            <div style={s.modalHead}>
+              <h3 style={s.modalTitle}>Editar curso</h3>
+              <button type="button" onClick={() => setCursoEditando(null)} style={s.secondaryBtn}>
+                CERRAR
+              </button>
+            </div>
+
+            <div style={s.modalBody}>
+              <div style={s.formGrid}>
+                <label style={s.field}>
+                  <span style={s.label}>TÍTULO DEL CURSO</span>
+                  <input
+                    value={editDraft.titulo}
+                    onChange={(e) => actualizarEdit('titulo', e.target.value)}
+                    style={s.input}
+                  />
+                </label>
+                <label style={s.field}>
+                  <span style={s.label}>AUTOR / ACADEMIA</span>
+                  <input
+                    list="autores-vault"
+                    value={editDraft.autor}
+                    onChange={(e) => actualizarEdit('autor', e.target.value)}
+                    autoComplete="off"
+                    style={s.input}
+                  />
+                </label>
+                <label style={s.field}>
+                  <span style={s.label}>ACCESO</span>
+                  <select
+                    value={editDraft.acceso}
+                    onChange={(e) => actualizarEdit('acceso', e.target.value)}
+                    style={s.input}
+                  >
+                    <option value="academia">Liberable por academia</option>
+                    <option value="todos">Visible para todos los validados</option>
+                  </select>
+                </label>
+                <label style={s.field}>
+                  <span style={s.label}>EJES (SEPARADOS POR COMA)</span>
+                  <input
+                    value={editDraft.ejes}
+                    onChange={(e) => actualizarEdit('ejes', e.target.value)}
+                    style={s.input}
+                  />
+                </label>
+                <label style={s.field}>
+                  <span style={s.label}>ETIQUETAS (SEPARADAS POR COMA)</span>
+                  <input
+                    value={editDraft.etiquetas}
+                    onChange={(e) => actualizarEdit('etiquetas', e.target.value)}
+                    style={s.input}
+                  />
+                </label>
+                <label style={s.checkField}>
+                  <input
+                    type="checkbox"
+                    checked={editDraft.volumenes.length > 1 || editDraft.mostrarVolumenes}
+                    disabled={editDraft.volumenes.length > 1}
+                    onChange={(e) => actualizarEdit('mostrarVolumenes', e.target.checked)}
+                  />
+                  <span>Mostrar volumen/carpeta en el mapa</span>
+                </label>
+              </div>
+
+              <div style={s.editVolumes}>
+                {editDraft.volumenes.map((volumen, vi) => (
+                  <div key={volumen.id || vi} style={s.editVolume}>
+                    <input
+                      value={volumen.nombre}
+                      onChange={(e) => actualizarVolumen(vi, e.target.value)}
+                      style={{ ...s.input, fontWeight: 700, color: '#d4af37' }}
+                      aria-label={`Nombre del volumen ${vi + 1}`}
+                    />
+                    {volumen.partes.map((parte, pi) => (
+                      <div key={parte.id || pi} style={s.editVideoRow}>
+                        <input
+                          value={parte.nombre}
+                          onChange={(e) => actualizarParte(vi, pi, e.target.value)}
+                          style={s.input}
+                          aria-label={`Nombre del video ${pi + 1}`}
+                        />
+                        <span style={s.videoTime}>{parte.duracion || '—'}</span>
+                      </div>
+                    ))}
+                  </div>
+                ))}
+              </div>
+
+              <p style={s.help}>
+                Corrige títulos, nombres de videos, autor, acceso y etiquetas.
+                Los archivos siguen en Drive; aquí no se agregan ni se borran videos.
+              </p>
+            </div>
+
+            <div style={s.modalActions}>
+              <button type="button" onClick={() => setCursoEditando(null)} style={s.secondaryBtn}>
+                CANCELAR
+              </button>
+              <button type="button" onClick={guardarEdicion} disabled={guardandoEdicion} style={s.goldBtn}>
+                <VaultIcon name={guardandoEdicion ? 'clock' : 'check'} size={13} />
+                {guardandoEdicion ? 'GUARDANDO...' : 'GUARDAR CAMBIOS'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <datalist id="autores-vault">
         {autoresExistentes.map((nombre) => <option key={nombre} value={nombre} />)}
@@ -546,12 +748,23 @@ const s = {
   textarea: { width: '100%', minHeight: '110px', background: '#000', border: '1px solid #333', color: '#fff', borderRadius: '6px', padding: '9px', fontSize: '0.72rem', lineHeight: 1.45, outline: 'none', resize: 'vertical', boxSizing: 'border-box' },
   actions: { display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginTop: '9px' },
   goldBtn: { display: 'inline-flex', alignItems: 'center', gap: '5px', background: '#d4af37', color: '#000', border: 'none', borderRadius: '7px', padding: '9px 12px', fontSize: '0.64rem', fontWeight: 800, cursor: 'pointer' },
+  secondaryBtn: { display: 'inline-flex', alignItems: 'center', gap: '5px', background: 'transparent', border: '1px solid #333', color: '#ccc', borderRadius: '7px', padding: '8px 10px', fontSize: '0.62rem', fontWeight: 700, cursor: 'pointer' },
+  modalOverlay: { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.9)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10050, padding: '16px', boxSizing: 'border-box' },
+  modal: { width: '100%', maxWidth: '760px', maxHeight: '88vh', overflowY: 'auto', background: '#0a0a0a', border: '1px solid #d4af37', borderRadius: '12px', padding: '16px', boxSizing: 'border-box', outline: 'none' },
+  modalHead: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', marginBottom: '12px' },
+  modalTitle: { margin: 0, color: '#d4af37', fontSize: '0.95rem' },
+  modalBody: { display: 'flex', flexDirection: 'column', gap: '10px' },
+  modalActions: { display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '12px', flexWrap: 'wrap' },
+  editVolumes: { display: 'flex', flexDirection: 'column', gap: '9px', marginTop: '10px' },
+  editVolume: { background: '#070707', border: '1px solid #222', borderRadius: '8px', padding: '8px', display: 'flex', flexDirection: 'column', gap: '5px' },
+  editVideoRow: { display: 'flex', alignItems: 'center', gap: '7px' },
   meta: { color: '#777', fontSize: '0.62rem' },
   separator: { height: '1px', background: '#1e1e1e', margin: '13px 0' },
   formGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '8px' },
   field: { display: 'flex', flexDirection: 'column', gap: '3px', minWidth: 0 },
   label: { color: '#888', fontSize: '0.56rem', fontWeight: 700, letterSpacing: '0.5px' },
   fieldHint: { color: '#666', fontSize: '0.55rem', lineHeight: 1.3 },
+  checkField: { display: 'flex', alignItems: 'center', gap: '6px', color: '#ccc', fontSize: '0.63rem', paddingTop: '14px' },
   input: { width: '100%', background: '#000', border: '1px solid #333', color: '#fff', borderRadius: '6px', padding: '8px', fontSize: '0.72rem', outline: 'none', boxSizing: 'border-box' },
   empty: { textAlign: 'center', padding: '38px 16px', color: '#777', border: '1px dashed #242424', borderRadius: '10px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '7px', fontSize: '0.7rem' },
   volume: { border: '1px solid #1e1e1e', borderRadius: '8px', padding: '8px', marginBottom: '8px', background: '#070707' },

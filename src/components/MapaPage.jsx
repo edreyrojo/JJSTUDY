@@ -110,17 +110,31 @@ const MapaPage = ({
             subtitulo = `${partes.length} video${partes.length === 1 ? '' : 's'}${valor ? ` · filtrado por ${valor}` : ''}`;
         } else if (curso) {
             nivel = 'curso';
-            nodos = curso.volumenes
-                .map(v => {
-                    const coincidencias = v.partes.filter(t => coincideConFiltro(t, dimension.id, valor)).length;
-                    const prog = progresoVolumen(v, vistos);
-                    return { type: 'volumen', nombre: v.nombre, raw: v, count: coincidencias, total: v.total, progreso: prog };
-                })
-                .filter(n => !valor || n.count > 0);
-            const tecnicasCurso = curso.volumenes.flatMap(v => v.partes);
-            const coincidentes = tecnicasCurso.filter(t => coincideConFiltro(t, dimension.id, valor)).length;
-            titulo = curso.titulo;
-            subtitulo = `${curso.autor} · ${coincidentes} de ${curso.total} videos${valor ? ` · filtro: ${valor}` : ''}`;
+            // Cursos importados con un solo volumen: no mostramos el nivel
+            // "Contenido"; las partes aparecen directo bajo el curso.
+            const ocultarVolumen = curso.dinamico
+                && curso.mostrarVolumenes === false
+                && curso.volumenes.length === 1;
+
+            if (ocultarVolumen) {
+                const partes = curso.volumenes[0].partes
+                    .filter(t => coincideConFiltro(t, dimension.id, valor));
+                nodos = partes.map(t => ({ type: 'parte', nombre: t.nombre, tecnica: t }));
+                titulo = curso.titulo;
+                subtitulo = `${curso.autor} · ${partes.length} de ${curso.total} videos${valor ? ` · filtro: ${valor}` : ''}`;
+            } else {
+                nodos = curso.volumenes
+                    .map(v => {
+                        const coincidencias = v.partes.filter(t => coincideConFiltro(t, dimension.id, valor)).length;
+                        const prog = progresoVolumen(v, vistos);
+                        return { type: 'volumen', nombre: v.nombre, raw: v, count: coincidencias, total: v.total, progreso: prog };
+                    })
+                    .filter(n => !valor || n.count > 0);
+                const tecnicasCurso = curso.volumenes.flatMap(v => v.partes);
+                const coincidentes = tecnicasCurso.filter(t => coincideConFiltro(t, dimension.id, valor)).length;
+                titulo = curso.titulo;
+                subtitulo = `${curso.autor} · ${coincidentes} de ${curso.total} videos${valor ? ` · filtro: ${valor}` : ''}`;
+            }
         } else if (valor) {
             nivel = 'valor';
             const tecnicas = tecnicasParaFiltro(dimension.id, valor);
