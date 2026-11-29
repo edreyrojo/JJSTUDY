@@ -46,7 +46,24 @@ registros a medias.
 El curso se guarda en Firestore (`cursosVault`) y se suma al índice del Vault
 sin editar código ni volver a desplegar.
 
-## 4. Qué pasa después
+## 4. Lista de cursos importados
+
+La sección **Cursos importados** muestra una tarjeta por curso con miniatura,
+título, autor, cantidad de videos, fecha, acceso y acciones.
+
+Incluye:
+
+- **Buscador** por título, autor, ejes o etiquetas.
+- **Orden**:
+  - Más recientes / más antiguos.
+  - Actualizados recientemente.
+  - Título A-Z / Z-A.
+  - Más videos / menos videos.
+  - Autor A-Z.
+- Contador total de **cursos y videos**.
+- Botón **EDITAR** y botón de eliminar en cada tarjeta.
+
+## 5. Qué pasa después
 
 - Aparece en **Mapa** y **Búsqueda** como un curso normal.
 - Si el curso tiene **un solo volumen**, el mapa muestra los videos directo
@@ -61,7 +78,7 @@ sin editar código ni volver a desplegar.
   concreta, como cualquier otro curso.
 - En **MARCAS** puedes agregarle marcas de tiempo globales.
 
-## 5. Carpetas y volúmenes
+## 6. Carpetas y volúmenes
 
 - Si la carpeta tiene **subcarpetas**, cada subcarpeta se convierte en un
   volumen.
@@ -70,7 +87,7 @@ sin editar código ni volver a desplegar.
 - Se lee **un nivel** de subcarpetas. Para cursos con más niveles, importa cada
   bloque como un curso separado o usa enlaces de archivos.
 
-## 6. Límites y notas
+## 7. Límites y notas
 
 - Solo se admiten archivos de video de Drive (`video/*`). YouTube se puede
   indexar desde el constructor de rutas, no desde este importador.
@@ -86,7 +103,7 @@ sin editar código ni volver a desplegar.
 - El autor es un combobox: puedes escribir o elegir uno existente. Si escribes
   un nombre muy parecido a uno existente, la app te propone integrarlo.
 
-## 7. Técnico
+## 8. Técnico
 
 - Colección: `cursosVault/{cursoId}`.
 - Reglas: lectura para validados, escritura solo admin.
