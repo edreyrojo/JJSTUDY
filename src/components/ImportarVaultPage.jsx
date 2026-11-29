@@ -293,7 +293,7 @@ const ImportarVaultPage = () => {
     }
   }, [cursos, busquedaCursos, ordenCursos]);
 
-  const resolverAutor = async (texto) => {
+  const resolverAutor = async (texto, { preguntar = true } = {}) => {
     const limpio = String(texto || '').trim() || 'La Fortuna';
     const norm = normalizar(limpio);
     const exacto = autoresExistentes.find((nombre) => normalizar(nombre) === norm);
@@ -305,7 +305,7 @@ const ImportarVaultPage = () => {
         && norm.length >= 4
         && distanciaLevenshtein(candidato, norm) <= 2;
     });
-    if (!cercano) return limpio;
+    if (!cercano || !preguntar) return limpio;
 
     const res = await Swal.fire({
       title: '¿Usar el autor existente?',
@@ -561,7 +561,9 @@ const ImportarVaultPage = () => {
 
     setGuardandoEdicion(true);
     try {
-      const autorFinal = await resolverAutor(editDraft.autor);
+      // En el editor no abrimos otra alerta encima del modal: resolvemos
+      // coincidencias exactas y dejamos que el datalist guíe al usuario.
+      const autorFinal = await resolverAutor(editDraft.autor, { preguntar: false });
       await updateDoc(doc(db, 'cursosVault', cursoEditando.id), {
         titulo: tituloFinal,
         autor: autorFinal,
@@ -606,6 +608,9 @@ const ImportarVaultPage = () => {
 
   return (
     <div style={s.root}>
+      <style>{`
+        .swal2-container { z-index: 20000 !important; }
+      `}</style>
       <div style={s.header}>
         <div>
           <h2 style={s.title}><VaultIcon name="bookOpen" size={20} /> Importar instruccionales</h2>
@@ -994,7 +999,7 @@ const s = {
   modalHead: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', marginBottom: '12px' },
   modalTitle: { margin: 0, color: '#d4af37', fontSize: '0.95rem' },
   modalBody: { display: 'flex', flexDirection: 'column', gap: '10px' },
-  modalActions: { display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '12px', flexWrap: 'wrap' },
+  modalActions: { display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '12px', flexWrap: 'wrap', position: 'sticky', bottom: 0, background: '#0a0a0a', paddingTop: '10px', paddingBottom: '2px', borderTop: '1px solid #222', zIndex: 2 },
   editVolumes: { display: 'flex', flexDirection: 'column', gap: '9px', marginTop: '10px' },
   editVolume: { background: '#070707', border: '1px solid #222', borderRadius: '8px', padding: '8px', display: 'flex', flexDirection: 'column', gap: '5px' },
   editVideoRow: { display: 'flex', alignItems: 'center', gap: '7px' },
