@@ -139,6 +139,31 @@ const MultiSelect = ({ label, value, onChange, options, placeholder }) => {
 const totalVideosDeCurso = (curso) => (Array.isArray(curso?.volumenes) ? curso.volumenes : [])
   .reduce((total, volumen) => total + (Array.isArray(volumen?.partes) ? volumen.partes.length : 0), 0);
 
+const primerVideoDeCurso = (curso) => {
+  const volumenes = Array.isArray(curso?.volumenes) ? curso.volumenes : [];
+  for (const volumen of volumenes) {
+    if (Array.isArray(volumen?.partes) && volumen.partes.length > 0) {
+      return volumen.partes[0].id || '';
+    }
+  }
+  return '';
+};
+
+const fechaDeCurso = (curso, campo = 'creadoEn') => {
+  const valor = campo === 'actualizadoEn'
+    ? (curso?.actualizadoEn || curso?.creadoEn)
+    : (curso?.creadoEn || curso?.actualizadoEn);
+  const fecha = Date.parse(valor || '');
+  return Number.isFinite(fecha) ? fecha : 0;
+};
+
+const formatearFechaCurso = (curso) => {
+  const valor = curso?.creadoEn || curso?.actualizadoEn;
+  const fecha = new Date(valor || '');
+  if (Number.isNaN(fecha.getTime())) return 'Sin fecha';
+  return fecha.toLocaleDateString('es-MX', { day: '2-digit', month: 'short', year: 'numeric' });
+};
+
 // Distancia de edición simple para detectar errores como Josef/Jozef.
 const distanciaLevenshtein = (a = '', b = '') => {
   const fila = Array.from({ length: b.length + 1 }, (_, i) => i);
@@ -171,6 +196,8 @@ const ImportarVaultPage = () => {
   const [videos, setVideos] = useState([]);
   const [importando, setImportando] = useState(false);
   const [cursos, setCursos] = useState([]);
+  const [busquedaCursos, setBusquedaCursos] = useState('');
+  const [ordenCursos, setOrdenCursos] = useState('recientes');
   const [cursoEditando, setCursoEditando] = useState(null);
   const [editDraft, setEditDraft] = useState(null);
   const [guardandoEdicion, setGuardandoEdicion] = useState(false);
@@ -224,6 +251,47 @@ const ImportarVaultPage = () => {
     ].map(normalizarOpcion).filter(Boolean);
     return [...new Set(valores)].sort((a, b) => a.localeCompare(b, 'es'));
   }, [cursos]);
+
+  const totalVideosImportados = useMemo(
+    () => cursos.reduce((total, curso) => total + totalVideosDeCurso(curso), 0),
+    [cursos]
+  );
+
+  const cursosVista = useMemo(() => {
+    const texto = normalizar(busquedaCursos);
+    const filtrados = texto
+      ? cursos.filter((curso) => normalizar([
+          curso.titulo,
+          curso.autor,
+          ...(Array.isArray(curso.tags) ? curso.tags : []),
+          ...(Array.isArray(curso.ejes) ? curso.ejes : [])
+        ].filter(Boolean).join(' ')).includes(texto))
+      : cursos;
+
+    const ordenados = [...filtrados];
+    switch (ordenCursos) {
+      case 'antiguos':
+        return ordenados.sort((a, b) => fechaDeCurso(a) - fechaDeCurso(b));
+      case 'actualizados':
+        return ordenados.sort((a, b) => fechaDeCurso(b, 'actualizadoEn') - fechaDeCurso(a, 'actualizadoEn'));
+      case 'alfabetico':
+        return ordenados.sort((a, b) => String(a.titulo || '').localeCompare(String(b.titulo || ''), 'es'));
+      case 'alfabetico-desc':
+        return ordenados.sort((a, b) => String(b.titulo || '').localeCompare(String(a.titulo || ''), 'es'));
+      case 'videos-desc':
+        return ordenados.sort((a, b) => totalVideosDeCurso(b) - totalVideosDeCurso(a));
+      case 'videos-asc':
+        return ordenados.sort((a, b) => totalVideosDeCurso(a) - totalVideosDeCurso(b));
+      case 'autor':
+        return ordenados.sort((a, b) => (
+          String(a.autor || '').localeCompare(String(b.autor || ''), 'es')
+          || String(a.titulo || '').localeCompare(String(b.titulo || ''), 'es')
+        ));
+      case 'recientes':
+      default:
+        return ordenados.sort((a, b) => fechaDeCurso(b) - fechaDeCurso(a));
+    }
+  }, [cursos, busquedaCursos, ordenCursos]);
 
   const resolverAutor = async (texto) => {
     const limpio = String(texto || '').trim() || 'La Fortuna';
@@ -700,28 +768,84 @@ const ImportarVaultPage = () => {
       <section style={{ ...s.panel, marginTop: '12px' }}>
         <div style={s.listHead}>
           <h3 style={s.panelTitle}><VaultIcon name="bookOpen" size={15} /> Cursos importados</h3>
-          <span style={s.meta}>{cursos.length}</span>
+          <span style={s.meta}>{cursos.length} cursos · {totalVideosImportados} videos</span>
         </div>
+
+        <div style={s.courseToolbar}>
+          <div style={s.searchBoxSmall}>
+            <VaultIcon name="search" size={13} color="#777" />
+            <input
+              value={busquedaCursos}
+              onChange={(event) => setBusquedaCursos(event.target.value)}
+              placeholder="Buscar por título, autor o etiqueta..."
+              aria-label="Buscar cursos importados"
+              style={s.searchInput}
+            />
+          </div>
+          <select
+            value={ordenCursos}
+            onChange={(event) => setOrdenCursos(event.target.value)}
+            style={s.sortSelect}
+            aria-label="Ordenar cursos importados"
+          >
+            <option value="recientes">Más recientes</option>
+            <option value="antiguos">Más antiguos</option>
+            <option value="actualizados">Actualizados recientemente</option>
+            <option value="alfabetico">Título A-Z</option>
+            <option value="alfabetico-desc">Título Z-A</option>
+            <option value="videos-desc">Más videos</option>
+            <option value="videos-asc">Menos videos</option>
+            <option value="autor">Autor A-Z</option>
+          </select>
+        </div>
+
         {cursos.length === 0 && <p style={s.help}>Aún no has importado cursos.</p>}
-        <div style={s.courseList}>
-          {cursos.map((curso) => (
-            <div key={curso.id} style={s.courseRow}>
-              <div style={s.courseInfo}>
-                <strong>{curso.titulo}</strong>
-                <small>
-                  {curso.autor || 'Sin autor'} · {totalVideosDeCurso(curso)} video(s) ·
-                  {' '}{curso.acceso === 'todos' ? 'Todos los validados' : 'Liberable por academia'}
-                </small>
-              </div>
-              <button type="button" onClick={() => abrirEditor(curso)} style={s.editBtn} title="Editar curso">
-                <VaultIcon name="edit" size={14} />
-              </button>
-              <button type="button" onClick={() => eliminarCurso(curso)} style={s.trashBtn} title="Eliminar curso">
-                <VaultIcon name="trash" size={14} />
-              </button>
-            </div>
-          ))}
+        {cursos.length > 0 && cursosVista.length === 0 && (
+          <p style={s.help}>No hay cursos que coincidan con esa búsqueda.</p>
+        )}
+
+        <div style={s.courseGrid}>
+          {cursosVista.map((curso) => {
+            const videoId = primerVideoDeCurso(curso);
+            const totalVideos = totalVideosDeCurso(curso);
+            return (
+              <article key={curso.id} style={s.courseCard}>
+                <div style={s.courseThumb}>
+                  <VaultIcon name="bookOpen" size={28} color="#d4af37" />
+                  {videoId && (
+                    <img
+                      src={`https://drive.google.com/thumbnail?id=${videoId}&sz=w400`}
+                      alt=""
+                      loading="lazy"
+                      style={s.courseThumbImg}
+                      onError={(event) => { event.currentTarget.style.display = 'none'; }}
+                    />
+                  )}
+                  <span style={curso.acceso === 'todos' ? s.badgeTodos : s.badgeAcademia}>
+                    {curso.acceso === 'todos' ? 'TODOS' : 'ACADEMIA'}
+                  </span>
+                </div>
+                <div style={s.courseCardBody}>
+                  <strong style={s.courseCardTitle}>{curso.titulo}</strong>
+                  <small style={s.courseCardAuthor}>{curso.autor || 'Sin autor'}</small>
+                  <div style={s.courseCardMeta}>
+                    <span><VaultIcon name="play" size={11} /> {totalVideos} videos</span>
+                    <span><VaultIcon name="clock" size={11} /> {formatearFechaCurso(curso)}</span>
+                  </div>
+                  <div style={s.courseCardActions}>
+                    <button type="button" onClick={() => abrirEditor(curso)} style={s.cardEditBtn} title="Editar curso">
+                      <VaultIcon name="edit" size={12} /> EDITAR
+                    </button>
+                    <button type="button" onClick={() => eliminarCurso(curso)} style={s.cardDeleteBtn} title="Eliminar curso">
+                      <VaultIcon name="trash" size={13} />
+                    </button>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
         </div>
+
         <p style={s.help}>
           Los cursos importados aparecen en el Mapa y la Búsqueda. Si eliges
           “Liberable por academia”, adminístralos en Estructuras → Contenido.
@@ -894,10 +1018,24 @@ const s = {
   videoRow: { display: 'flex', alignItems: 'center', gap: '7px', padding: '5px 0', borderTop: '1px solid #151515' },
   videoName: { flex: 1, minWidth: 0, background: '#0b0b0b', border: '1px solid #242424', color: '#ddd', borderRadius: '5px', padding: '6px 7px', fontSize: '0.68rem', outline: 'none' },
   videoTime: { color: '#888', fontSize: '0.6rem', fontVariantNumeric: 'tabular-nums', flexShrink: 0 },
-  listHead: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '6px' },
-  courseList: { display: 'flex', flexDirection: 'column', gap: '5px' },
-  courseRow: { display: 'flex', alignItems: 'center', gap: '8px', background: '#0d0d0d', border: '1px solid #1c1c1c', borderRadius: '7px', padding: '8px 9px' },
-  courseInfo: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '2px' },
+  listHead: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '8px', flexWrap: 'wrap' },
+  courseToolbar: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '10px' },
+  searchBoxSmall: { display: 'flex', alignItems: 'center', gap: '7px', background: '#050505', border: '1px solid #232323', borderRadius: '7px', padding: '0 9px', height: '34px', flex: '1 1 220px', minWidth: 0 },
+  searchInput: { flex: 1, minWidth: 0, background: 'transparent', border: 'none', outline: 'none', color: '#fff', fontSize: '0.72rem' },
+  sortSelect: { background: '#0d0d0d', border: '1px solid #333', color: '#ccc', borderRadius: '7px', padding: '8px 9px', fontSize: '0.64rem', outline: 'none', cursor: 'pointer', flexShrink: 0 },
+  courseGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 220px), 1fr))', gap: '10px' },
+  courseCard: { background: '#0d0d0d', border: '1px solid #1c1c1c', borderRadius: '10px', overflow: 'hidden', display: 'flex', flexDirection: 'column', minWidth: 0 },
+  courseThumb: { position: 'relative', aspectRatio: '16 / 9', background: '#050505', display: 'flex', alignItems: 'center', justifyContent: 'center', borderBottom: '1px solid #1a1a1a', overflow: 'hidden' },
+  courseThumbImg: { position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' },
+  badgeTodos: { position: 'absolute', top: '6px', right: '6px', background: '#4CAF50', color: '#000', borderRadius: '4px', padding: '2px 6px', fontSize: '0.5rem', fontWeight: 800, letterSpacing: '0.4px' },
+  badgeAcademia: { position: 'absolute', top: '6px', right: '6px', background: '#d4af37', color: '#000', borderRadius: '4px', padding: '2px 6px', fontSize: '0.5rem', fontWeight: 800, letterSpacing: '0.4px' },
+  courseCardBody: { padding: '9px', display: 'flex', flexDirection: 'column', gap: '4px', flex: 1 },
+  courseCardTitle: { color: '#eee', fontSize: '0.76rem', lineHeight: 1.3, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' },
+  courseCardAuthor: { color: '#d4af37', fontSize: '0.6rem' },
+  courseCardMeta: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '9px', color: '#777', fontSize: '0.57rem', marginTop: 'auto' },
+  courseCardActions: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', marginTop: '6px' },
+  cardEditBtn: { display: 'inline-flex', alignItems: 'center', gap: '4px', background: 'rgba(212,175,55,0.08)', border: '1px solid rgba(212,175,55,0.35)', color: '#d4af37', borderRadius: '5px', padding: '6px 8px', fontSize: '0.55rem', fontWeight: 800, cursor: 'pointer' },
+  cardDeleteBtn: { background: 'rgba(255,107,107,0.06)', border: '1px solid rgba(255,107,107,0.3)', color: '#ff6b6b', borderRadius: '5px', padding: '6px', display: 'flex', cursor: 'pointer', flexShrink: 0 },
   editBtn: { background: 'rgba(212,175,55,0.06)', border: '1px solid rgba(212,175,55,0.3)', color: '#d4af37', borderRadius: '5px', padding: '6px', display: 'flex', cursor: 'pointer', flexShrink: 0 },
   trashBtn: { background: 'rgba(255,107,107,0.06)', border: '1px solid rgba(255,107,107,0.3)', color: '#ff6b6b', borderRadius: '5px', padding: '6px', display: 'flex', cursor: 'pointer', flexShrink: 0 }
 };
