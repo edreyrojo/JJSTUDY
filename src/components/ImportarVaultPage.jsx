@@ -305,7 +305,10 @@ const ImportarVaultPage = () => {
         && norm.length >= 4
         && distanciaLevenshtein(candidato, norm) <= 2;
     });
-    if (!cercano || !preguntar) return limpio;
+    if (!cercano) return limpio;
+    // En el editor no abrimos un diálogo encima del modal: si el nombre es
+    // muy parecido a uno existente, lo integramos automáticamente.
+    if (!preguntar) return cercano;
 
     const res = await Swal.fire({
       title: '¿Usar el autor existente?',
@@ -561,8 +564,8 @@ const ImportarVaultPage = () => {
 
     setGuardandoEdicion(true);
     try {
-      // En el editor no abrimos otra alerta encima del modal: resolvemos
-      // coincidencias exactas y dejamos que el datalist guíe al usuario.
+      // En el editor no abrimos otra alerta encima del modal: los nombres
+      // muy parecidos se integran al autor existente para no duplicarlo.
       const autorFinal = await resolverAutor(editDraft.autor, { preguntar: false });
       await updateDoc(doc(db, 'cursosVault', cursoEditando.id), {
         titulo: tituloFinal,
