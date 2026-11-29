@@ -60,6 +60,7 @@ const MapaPage = ({
     styles = {},
 }) => {
     const [terminoBusqueda, setTerminoBusqueda] = useState('');
+    const [coleccionSel, setColeccionSel] = useState(null);
     const [esMovil, setEsMovil] = useState(window.innerWidth < 900);
     const [nodoExpandidoId, setNodoExpandidoId] = useState(null);
     const [vistaTecnicas, setVistaTecnicas] = useState(false);
@@ -135,12 +136,11 @@ const MapaPage = ({
                 titulo = curso.titulo;
                 subtitulo = `${curso.autor} · ${coincidentes} de ${curso.total} videos${valor ? ` · filtro: ${valor}` : ''}`;
             }
-        } else if (valor) {
-            nivel = 'valor';
-            const tecnicas = tecnicasParaFiltro(dimension.id, valor);
-            const cursos = cursosParaFiltro(dimension.id, valor);
-            listaTecnicas = tecnicas;
-            nodos = cursos.map(c => ({
+        } else if (coleccionSel) {
+            nivel = 'coleccion';
+            const cursosColeccion = cursosParaFiltro(dimension.id, valor)
+                .filter(c => String(c.categoria || '').trim() === coleccionSel);
+            nodos = cursosColeccion.map(c => ({
                 type: 'curso',
                 id: c.id,
                 nombre: c.titulo,
@@ -148,8 +148,65 @@ const MapaPage = ({
                 count: c.coincidencias,
                 total: c.total,
             }));
-            titulo = valor;
-            subtitulo = `${tecnicas.length} videos · ${cursos.length} cursos`;
+            const videosColeccion = cursosColeccion.reduce((n, c) => n + Number(c.coincidencias || c.total || 0), 0);
+            titulo = coleccionSel;
+            subtitulo = `${cursosColeccion.length} cursos · ${videosColeccion} videos${valor ? ` · ${valor}` : ''}`;
+        } else if (valor) {
+            const cursosValor = cursosParaFiltro(dimension.id, valor);
+            const categorias = new Map();
+            const sueltos = [];
+
+            cursosValor.forEach(c => {
+                const cat = String(c.categoria || '').trim();
+                if (!cat) {
+                    sueltos.push(c);
+                    return;
+                }
+                if (!categorias.has(cat)) categorias.set(cat, { cursos: 0, videos: 0 });
+                const item = categorias.get(cat);
+                item.cursos += 1;
+                item.videos += Number(c.coincidencias || c.total || 0);
+            });
+
+            if (categorias.size > 0) {
+                nivel = 'coleccion';
+                const categoriasNodos = [...categorias.entries()]
+                    .sort((a, b) => a[0].localeCompare(b[0], 'es'))
+                    .map(([nombre, datos]) => ({
+                        type: 'coleccion',
+                        nombre,
+                        valor: nombre,
+                        count: datos.cursos,
+                        total: datos.videos,
+                    }));
+                nodos = [
+                    ...categoriasNodos,
+                    ...sueltos.map(c => ({
+                        type: 'curso',
+                        id: c.id,
+                        nombre: c.titulo,
+                        autor: c.autor,
+                        count: c.coincidencias,
+                        total: c.total,
+                    }))
+                ];
+                titulo = valor;
+                subtitulo = `${categorias.size} categoría${categorias.size === 1 ? '' : 's'} · ${cursosValor.length} cursos`;
+            } else {
+                nivel = 'valor';
+                const tecnicas = tecnicasParaFiltro(dimension.id, valor);
+                listaTecnicas = tecnicas;
+                nodos = cursosValor.map(c => ({
+                    type: 'curso',
+                    id: c.id,
+                    nombre: c.titulo,
+                    autor: c.autor,
+                    count: c.coincidencias,
+                    total: c.total,
+                }));
+                titulo = valor;
+                subtitulo = `${tecnicas.length} videos · ${cursosValor.length} cursos`;
+            }
         } else {
             nivel = 'dimension';
             const valores = FACETAS[dimension.id] || [];
@@ -165,7 +222,7 @@ const MapaPage = ({
         }
 
         return { nodos, titulo, subtitulo, nivel, listaTecnicas };
-    }, [dimension, valor, curso, volSel, vistos]);
+    }, [dimension, valor, curso, volSel, coleccionSel, vistos]);
 
     const mostrarTecnicas = nav.nivel === 'valor' && vistaTecnicas;
     const usarMapa = !mostrarTecnicas && nav.nodos.length > 0 && nav.nodos.length <= MAX_NODOS_MAPA;
@@ -220,6 +277,11 @@ const MapaPage = ({
         resetNavegacion();
         if (nodo.type === 'valor') {
             setAutorSel(nodo.valor);
+            setColeccionSel(null);
+            setInstrSel(null);
+            setVolSel(null);
+        } else if (nodo.type === 'coleccion') {
+            setColeccionSel(nodo.valor);
             setInstrSel(null);
             setVolSel(null);
         } else if (nodo.type === 'curso') {
@@ -236,14 +298,18 @@ const MapaPage = ({
         resetNavegacion();
         if (volSel) setVolSel(null);
         else if (instrSel) setInstrSel(null);
-        else if (autorSel) setAutorSel(null);
-        else if (onBack) onBack();
+        else if (coleccionSel) setColeccionSel(null);
+        else if (autorSel) {
+            setColeccionSel(null);
+            setAutorSel(null);
+        } else if (onBack) onBack();
     };
 
     const irADimension = (id) => {
         resetNavegacion();
         setCategoriaSel(id);
         setAutorSel(null);
+        setColeccionSel(null);
         setInstrSel(null);
         setVolSel(null);
         setTerminoBusqueda('');
@@ -315,6 +381,7 @@ const MapaPage = ({
         if (n.type === 'valor') return `${n.count} videos · ${n.cursos} cursos`;
         if (n.type === 'curso') return `${n.autor} · ${n.total} videos${n.count !== n.total ? ` · ${n.count} coinciden` : ''}`;
         if (n.type === 'volumen') return n.progreso.texto;
+        if (n.type === 'coleccion') return `${n.count} curso${n.count === 1 ? '' : 's'} · ${n.total} videos`;
         if (n.type === 'parte') return esVideoGratis(n.tecnica) ? 'GRATIS' : n.tecnica.tipo;
         return '';
     };
@@ -577,8 +644,16 @@ const MapaPage = ({
                         {valor && (
                             <>
                                 <span style={{ color: '#444' }}>›</span>
-                                <button onClick={() => { resetNavegacion(); setInstrSel(null); setVolSel(null); }} style={{ background: 'none', border: 'none', color: '#d4af37', cursor: 'pointer', padding: 0 }}>
+                                <button onClick={() => { resetNavegacion(); setColeccionSel(null); setInstrSel(null); setVolSel(null); }} style={{ background: 'none', border: 'none', color: '#d4af37', cursor: 'pointer', padding: 0 }}>
                                     {valor}
+                                </button>
+                            </>
+                        )}
+                        {coleccionSel && (
+                            <>
+                                <span style={{ color: '#444' }}>›</span>
+                                <button onClick={() => { resetNavegacion(); setInstrSel(null); setVolSel(null); }} style={{ background: 'none', border: 'none', color: '#d4af37', cursor: 'pointer', padding: 0, maxWidth: '200px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                    {coleccionSel}
                                 </button>
                             </>
                         )}
@@ -601,7 +676,7 @@ const MapaPage = ({
                     <span style={{ color: '#666', fontSize: '0.68rem' }}>{nav.subtitulo}</span>
 
                     {hayFiltro && (instrSel || volSel) && (
-                        <button onClick={() => { resetNavegacion(); setAutorSel(null); }} style={{ background: '#1a1508', border: '1px solid #4a3c12', color: '#d4af37', borderRadius: '999px', padding: '4px 9px', fontSize: '0.62rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                        <button onClick={() => { resetNavegacion(); setAutorSel(null); setColeccionSel(null); setInstrSel(null); setVolSel(null); }} style={{ background: '#1a1508', border: '1px solid #4a3c12', color: '#d4af37', borderRadius: '999px', padding: '4px 9px', fontSize: '0.62rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                             <VaultIcon name="close" size={10} /> quitar filtro
                         </button>
                     )}
@@ -741,7 +816,7 @@ const MapaPage = ({
                             <div style={{ textAlign: 'center', marginTop: '50px', color: '#777' }}>
                                 <div style={{ marginBottom: '8px', display: 'flex', justifyContent: 'center' }}><VaultIcon name="bookOpen" size={40} color="#d4af37" /></div>
                                 <p>No hay videos con este filtro.</p>
-                                {hayFiltro && <button onClick={() => { resetNavegacion(); setAutorSel(null); }} style={{ ...styles.btnOutline, width: 'auto', padding: '8px 14px', borderColor: '#d4af37', color: '#d4af37', borderRadius: '6px', cursor: 'pointer' }}>Quitar filtro</button>}
+                                {hayFiltro && <button onClick={() => { resetNavegacion(); setAutorSel(null); setColeccionSel(null); setInstrSel(null); setVolSel(null); }} style={{ ...styles.btnOutline, width: 'auto', padding: '8px 14px', borderColor: '#d4af37', color: '#d4af37', borderRadius: '6px', cursor: 'pointer' }}>Quitar filtro</button>}
                             </div>
                         ) : (
                             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 260px), 1fr))', gap: '8px' }}>

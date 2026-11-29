@@ -186,6 +186,7 @@ const ImportarVaultPage = () => {
   const [carpetaRaiz, setCarpetaRaiz] = useState('');
   const [titulo, setTitulo] = useState('');
   const [autor, setAutor] = useState('');
+  const [categoria, setCategoria] = useState('');
   const [ejes, setEjes] = useState([]);
   const [etiquetas, setEtiquetas] = useState([]);
   const [volumenNombre, setVolumenNombre] = useState('Contenido');
@@ -233,6 +234,14 @@ const ImportarVaultPage = () => {
       ...(FACETAS.AUTORES || []).map((autorFaceta) => autorFaceta.valor),
       ...cursos.map((curso) => curso.autor)
     ].filter(Boolean);
+    return [...new Set(valores)].sort((a, b) => a.localeCompare(b, 'es'));
+  }, [cursos]);
+
+  const categoriasExistentes = useMemo(() => {
+    const valores = [
+      ...CURSOS.map((curso) => curso.categoria),
+      ...cursos.map((curso) => curso.categoria)
+    ].map((valor) => String(valor || '').trim()).filter(Boolean);
     return [...new Set(valores)].sort((a, b) => a.localeCompare(b, 'es'));
   }, [cursos]);
 
@@ -447,6 +456,7 @@ const ImportarVaultPage = () => {
       await setDoc(cursoRef, {
         titulo: nombreCurso,
         autor: autorFinal,
+        categoria: categoria.trim(),
         ejes,
         tags: etiquetas,
         acceso: acceso === 'todos' ? 'todos' : 'academia',
@@ -474,6 +484,8 @@ const ImportarVaultPage = () => {
       setVideos([]);
       setCarpetaRaiz('');
       setTitulo('');
+      // La categoría se mantiene para importar varias carpetas seguidas
+      // dentro de la misma categoría (por ejemplo Beginner > Foundation 1-5).
       setEjes([]);
       setEtiquetas([]);
       setVolumenNombre('Contenido');
@@ -499,6 +511,7 @@ const ImportarVaultPage = () => {
     setEditDraft({
       titulo: curso.titulo || '',
       autor: curso.autor || '',
+      categoria: curso.categoria || '',
       acceso: curso.acceso === 'todos' ? 'todos' : 'academia',
       ejes: Array.isArray(curso.ejes) ? [...curso.ejes] : [],
       etiquetas: Array.isArray(curso.tags) ? [...curso.tags] : [],
@@ -570,6 +583,7 @@ const ImportarVaultPage = () => {
       await updateDoc(doc(db, 'cursosVault', cursoEditando.id), {
         titulo: tituloFinal,
         autor: autorFinal,
+        categoria: String(editDraft.categoria || '').trim(),
         acceso: editDraft.acceso === 'todos' ? 'todos' : 'academia',
         ejes: editDraft.ejes,
         tags: editDraft.etiquetas,
@@ -670,6 +684,18 @@ const ImportarVaultPage = () => {
                     style={s.input}
                   />
                   <small style={s.fieldHint}>Elige uno existente para no crear un autor duplicado.</small>
+                </label>
+                <label style={s.field}>
+                  <span style={s.label}>CATEGORÍA / COLECCIÓN (OPCIONAL)</span>
+                  <input
+                    list="categorias-vault"
+                    value={categoria}
+                    onChange={(e) => setCategoria(e.target.value)}
+                    placeholder="Beginner, Advanced..."
+                    autoComplete="off"
+                    style={s.input}
+                  />
+                  <small style={s.fieldHint}>Agrupa varios cursos bajo una categoría en el mapa.</small>
                 </label>
                 <label style={s.field}>
                   <span style={s.label}>VOLUMEN (SI ES UNA SOLA CARPETA)</span>
@@ -898,6 +924,18 @@ const ImportarVaultPage = () => {
                   />
                 </label>
                 <label style={s.field}>
+                  <span style={s.label}>CATEGORÍA / COLECCIÓN</span>
+                  <input
+                    list="categorias-vault"
+                    value={editDraft.categoria}
+                    onChange={(e) => actualizarEdit('categoria', e.target.value)}
+                    placeholder="Beginner, Advanced..."
+                    autoComplete="off"
+                    style={s.input}
+                  />
+                  <small style={s.fieldHint}>Autor › Categoría › Curso en el mapa.</small>
+                </label>
+                <label style={s.field}>
                   <span style={s.label}>ACCESO</span>
                   <select
                     value={editDraft.acceso}
@@ -978,6 +1016,9 @@ const ImportarVaultPage = () => {
 
       <datalist id="autores-vault">
         {autoresExistentes.map((nombre) => <option key={nombre} value={nombre} />)}
+      </datalist>
+      <datalist id="categorias-vault">
+        {categoriasExistentes.map((nombre) => <option key={nombre} value={nombre} />)}
       </datalist>
     </div>
   );

@@ -370,10 +370,12 @@ export const registrarCursosDinamicos = (docs = []) => {
     const ejes = Array.isArray(doc.ejes) ? doc.ejes.filter(Boolean) : [];
     const tags = Array.isArray(doc.tags) ? doc.tags.filter(Boolean) : [];
     const acceso = doc.acceso === 'todos' ? 'todos' : 'academia';
+    const categoria = String(doc.categoria || '').trim();
     const cursoObj = {
       id: String(doc.id),
       titulo,
       autor,
+      categoria,
       ejes,
       tagsOriginales: tags,
       meta: {},
@@ -418,6 +420,7 @@ export const registrarCursosDinamicos = (docs = []) => {
             cursoId: cursoObj.id,
             cursoTitulo: titulo,
             autor,
+            categoria,
             volumenId,
             volumenNombre,
             volumenIndice: vIndex,
