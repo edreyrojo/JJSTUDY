@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { db, auth } from '../firebase';
 import {
   arrayUnion,
@@ -897,7 +898,7 @@ const ImportarVaultPage = () => {
         </p>
       </section>
 
-      {cursoEditando && editDraft && (
+      {cursoEditando && editDraft && createPortal(
         <div style={s.modalOverlay}>
           <div
             ref={editDialogRef}
@@ -1022,7 +1023,8 @@ const ImportarVaultPage = () => {
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       <datalist id="autores-vault">
