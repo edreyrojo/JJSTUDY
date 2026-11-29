@@ -302,6 +302,14 @@ const ImportarVaultPage = () => {
     }
   }, [cursos, busquedaCursos, ordenCursos]);
 
+  const resolverCategoria = (texto) => {
+    const limpio = String(texto || '').trim();
+    if (!limpio) return '';
+    const norm = normalizar(limpio);
+    const exacta = categoriasExistentes.find((nombre) => normalizar(nombre) === norm);
+    return exacta || limpio;
+  };
+
   const resolverAutor = async (texto, { preguntar = true } = {}) => {
     const limpio = String(texto || '').trim() || 'La Fortuna';
     const norm = normalizar(limpio);
@@ -450,13 +458,14 @@ const ImportarVaultPage = () => {
     }));
 
     const autorFinal = await resolverAutor(autor);
+    const categoriaFinal = resolverCategoria(categoria);
     setImportando(true);
     try {
       const cursoRef = doc(collection(db, 'cursosVault'));
       await setDoc(cursoRef, {
         titulo: nombreCurso,
         autor: autorFinal,
-        categoria: categoria.trim(),
+        categoria: categoriaFinal,
         ejes,
         tags: etiquetas,
         acceso: acceso === 'todos' ? 'todos' : 'academia',
@@ -492,7 +501,9 @@ const ImportarVaultPage = () => {
       setMostrarVolumenes(false);
       setAcceso('academia');
       setAcademiaDestino('');
-      setAutor('');
+      setCategoria(categoriaFinal);
+      // Autor y categoría se conservan para importar varias carpetas
+      // seguidas del mismo instructor (por ejemplo Foundation 1-5).
     } catch (error) {
       console.error(error);
       notify(
@@ -583,7 +594,7 @@ const ImportarVaultPage = () => {
       await updateDoc(doc(db, 'cursosVault', cursoEditando.id), {
         titulo: tituloFinal,
         autor: autorFinal,
-        categoria: String(editDraft.categoria || '').trim(),
+        categoria: resolverCategoria(editDraft.categoria),
         acceso: editDraft.acceso === 'todos' ? 'todos' : 'academia',
         ejes: editDraft.ejes,
         tags: editDraft.etiquetas,

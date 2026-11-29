@@ -63,7 +63,39 @@ Incluye:
 - Contador total de **cursos y videos**.
 - Botón **EDITAR** y botón de eliminar en cada tarjeta.
 
-## 5. Qué pasa después
+## 5. Categorías / colecciones
+
+Sirven para agrupar varios cursos bajo un mismo nivel dentro de un autor:
+
+```
+Lachlan Giles
+  └── Beginner
+        ├── Foundation 1
+        ├── Foundation 2
+        └── Foundation 3
+```
+
+- El campo **Categoría / colección** está en el importador y en el editor.
+- Se mantiene después de importar, para cargar varias carpetas seguidas en la
+  misma categoría.
+- En el mapa la jerarquía queda:
+  **Autor › Categoría › Curso › Volúmenes › Videos**.
+- Los cursos sin categoría siguen apareciendo directo bajo el autor.
+- La categoría solo aparece cuando al menos un curso la tiene.
+
+Para el caso de Lachlan:
+
+1. Importa cada carpeta **Foundation** como un curso.
+2. Escribe o selecciona la categoría **Beginner**.
+3. Repite con las demás; la categoría se conserva.
+4. Si ya tienes los cursos importados, usa el **lápiz** de cada uno para
+   asignarles la categoría.
+
+Importar la carpeta padre completa crea **un curso** con volúmenes, no una
+categoría con varios cursos. Para una categoría con cursos separados, importa
+cada carpeta hija y asígnales la misma categoría.
+
+## 6. Qué pasa después
 
 - Aparece en **Mapa** y **Búsqueda** como un curso normal.
 - Si el curso tiene **un solo volumen**, el mapa muestra los videos directo
@@ -78,7 +110,7 @@ Incluye:
   concreta, como cualquier otro curso.
 - En **MARCAS** puedes agregarle marcas de tiempo globales.
 
-## 6. Carpetas y volúmenes
+## 7. Carpetas y volúmenes
 
 - Si la carpeta tiene **subcarpetas**, cada subcarpeta se convierte en un
   volumen.
@@ -87,7 +119,7 @@ Incluye:
 - Se lee **un nivel** de subcarpetas. Para cursos con más niveles, importa cada
   bloque como un curso separado o usa enlaces de archivos.
 
-## 7. Límites y notas
+## 8. Límites y notas
 
 - Solo se admiten archivos de video de Drive (`video/*`). YouTube se puede
   indexar desde el constructor de rutas, no desde este importador.
@@ -103,7 +135,7 @@ Incluye:
 - El autor es un combobox: puedes escribir o elegir uno existente. Si escribes
   un nombre muy parecido a uno existente, la app te propone integrarlo.
 
-## 8. Técnico
+## 9. Técnico
 
 - Colección: `cursosVault/{cursoId}`.
 - Reglas: lectura para validados, escritura solo admin.
