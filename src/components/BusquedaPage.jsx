@@ -289,9 +289,9 @@ const BusquedaPage = ({ onBack, onSelectVideo, styles, usuario, vistos = [], vid
                                         <span style={{ color: '#555', fontSize: '0.62rem', whiteSpace: 'nowrap', paddingTop: '3px' }}>{video.modalidad}</span>
                                     </div>
                                     <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '5px', fontSize: '0.68rem', color: '#777' }}>
-                                        <span style={{ color: '#bbb' }}>{video.cursoTitulo}</span>
-                                        <span style={{ opacity: 0.4 }}>•</span>
                                         <span style={{ color: '#d4af37', fontWeight: 600 }}>{video.autor}</span>
+                                        <span style={{ opacity: 0.4 }}>•</span>
+                                        <span style={{ color: '#bbb' }}>{video.cursoTitulo}</span>
                                         {video.duracion && <><span style={{ opacity: 0.4 }}>•</span><span>{video.duracion}</span></>}
                                     </div>
                                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px' }}>
