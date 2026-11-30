@@ -101,8 +101,9 @@ de `academias`, `sedes` o `cursosVault`. Si el cambio no aparece de inmediato:
 
 ## 8. Pendientes sugeridos
 
-- Registro de auditoría (`quién` liberó `qué` y `cuándo`).
-- Historial de cambios por curso y destino.
+- Deshacer una operación reciente.
+- Historial filtrado por academia/sede en el servidor.
 
-La ficha de detalle por curso, los filtros por autor/eje y la exportación CSV ya
-están en **`P3_ACCESOS.md`**.
+La auditoría ya está implementada en **`P4_AUDITORIA.md`**. La ficha de detalle
+por curso, los filtros por autor/eje y la exportación CSV están en
+**`P3_ACCESOS.md`**.

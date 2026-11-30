@@ -1,9 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import { db } from '../firebase';
-import { arrayRemove, arrayUnion, doc, updateDoc } from 'firebase/firestore';
+import { arrayRemove, arrayUnion, doc, writeBatch } from 'firebase/firestore';
 import Swal from 'sweetalert2';
 import VaultIcon from './VaultIcon';
 import { useDialogA11y } from '../hooks/useDialogA11y';
+import { useAuditoriaCurso } from '../hooks/useAuditoriaAccesos';
+import { agregarAuditoriaAlBatch } from '../utils/auditoriaAccesos';
+import { HistorialCursoLista } from './AuditoriaAccesosLista';
 
 const hoyIso = () => new Date().toISOString();
 const limpiar = (valor) => String(valor || '').trim();
@@ -47,6 +50,7 @@ const CursoDetalleModal = ({
   const modalRef = useDialogA11y(true, onClose);
 
   const global = curso.acceso === 'todos';
+  const auditoria = useAuditoriaCurso(curso.id, 20, tab === 'historial');
 
   const sedesPorId = useMemo(
     () => new Map(sedes.map((sede) => [String(sede.id), sede])),
@@ -147,10 +151,22 @@ const CursoDetalleModal = ({
     const tiene = liberados[tipo].has(String(id));
     setGuardando(clave);
     try {
-      await updateDoc(doc(db, tipo, id), {
+      const batch = writeBatch(db);
+      batch.update(doc(db, tipo, id), {
         cursos_liberados: tiene ? arrayRemove(curso.id) : arrayUnion(curso.id),
         ultimaActualizacion: hoyIso()
       });
+      agregarAuditoriaAlBatch(batch, {
+        accion: tiene ? 'quitar' : 'liberar',
+        origen: 'detalle',
+        cursos: [{ id: curso.id, titulo: curso.titulo }],
+        destinos: [{
+          tipo: tipo === 'academias' ? 'academia' : tipo === 'sedes' ? 'sede' : 'usuario',
+          id,
+          nombre: etiqueta
+        }]
+      });
+      await batch.commit();
       onCursoActualizado?.(tiene
         ? `Acceso retirado a ${etiqueta}`
         : `Acceso liberado a ${etiqueta}`);
@@ -181,10 +197,18 @@ const CursoDetalleModal = ({
     if (!res.isConfirmed) return;
     setGlobalBusy(true);
     try {
-      await updateDoc(doc(db, 'cursosVault', curso.id), {
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'cursosVault', curso.id), {
         acceso: 'academia',
         actualizadoEn: hoyIso()
       });
+      agregarAuditoriaAlBatch(batch, {
+        accion: 'quitar-global',
+        origen: 'detalle',
+        cursos: [{ id: curso.id, titulo: curso.titulo }],
+        destinos: []
+      });
+      await batch.commit();
       onCursoActualizado?.('Acceso global retirado');
     } catch (error) {
       notificar(`No se pudo actualizar: ${error.message}`, 'error');
@@ -203,7 +227,8 @@ const CursoDetalleModal = ({
   const tabs = [
     ['academias', `ACADEMIAS ${liberados.academias.size}/${academias.length}`],
     ['sedes', `SEDES ${liberados.sedes.size}/${sedes.length}`],
-    ['alumnos', `ALUMNOS ${conAccesoTotal}`]
+    ['alumnos', `ALUMNOS ${conAccesoTotal}`],
+    ['historial', 'HISTORIAL']
   ];
 
   const botonAcceso = (tipo, id, liberado, etiqueta) => {
@@ -292,28 +317,30 @@ const CursoDetalleModal = ({
           </div>
         )}
 
-        <div style={d.toolbar}>
-          <div style={d.search}>
-            <VaultIcon name="search" size={13} color="#777" />
-            <input
-              value={busqueda}
-              onChange={(event) => setBusqueda(event.target.value)}
-              placeholder={tab === 'alumnos' ? 'Buscar alumno, academia o sede...' : 'Buscar...'}
-              aria-label="Buscar destinos"
-              style={d.searchInput}
-            />
-          </div>
-          {tab === 'alumnos' && (
-            <label style={d.checkLabel}>
+        {tab !== 'historial' && (
+          <div style={d.toolbar}>
+            <div style={d.search}>
+              <VaultIcon name="search" size={13} color="#777" />
               <input
-                type="checkbox"
-                checked={soloConAcceso}
-                onChange={(event) => setSoloConAcceso(event.target.checked)}
+                value={busqueda}
+                onChange={(event) => setBusqueda(event.target.value)}
+                placeholder={tab === 'alumnos' ? 'Buscar alumno, academia o sede...' : 'Buscar...'}
+                aria-label="Buscar destinos"
+                style={d.searchInput}
               />
-              Solo con acceso
-            </label>
-          )}
-        </div>
+            </div>
+            {tab === 'alumnos' && (
+              <label style={d.checkLabel}>
+                <input
+                  type="checkbox"
+                  checked={soloConAcceso}
+                  onChange={(event) => setSoloConAcceso(event.target.checked)}
+                />
+                Solo con acceso
+              </label>
+            )}
+          </div>
+        )}
 
         <div style={d.tabs}>
           {tabs.map(([id, label]) => (
@@ -332,6 +359,14 @@ const CursoDetalleModal = ({
         </div>
 
         <div style={d.list}>
+          {tab === 'historial' && (
+            <HistorialCursoLista
+              logs={auditoria.logs}
+              cargando={auditoria.cargando}
+              error={auditoria.error}
+            />
+          )}
+
           {tab === 'academias' && (
             academiasVisibles.length === 0
               ? listaVacia('No hay academias con esta búsqueda.')

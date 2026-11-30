@@ -6,6 +6,9 @@ import VaultIcon from './VaultIcon';
 import { CURSOS } from '../data/vaultIndex';
 import { useDialogA11y } from '../hooks/useDialogA11y';
 import CursoDetalleModal from './CursoDetalleModal';
+import HistorialAccesosPage from './HistorialAccesosPage';
+import { agregarAuditoriaAlBatch } from '../utils/auditoriaAccesos';
+import { descargarCsv } from '../utils/csv';
 
 const PAGE_SIZE = 30;
 const hoyIso = () => new Date().toISOString();
@@ -32,6 +35,7 @@ const CursosAdminPage = ({ academias = [], sedes = [], usuarios = [], vaultVersi
   }, [vaultVersion]);
 
   const [busqueda, setBusqueda] = useState('');
+  const [vista, setVista] = useState('catalogo');
   const [origen, setOrigen] = useState('todos');
   const [accesoFiltro, setAccesoFiltro] = useState('todos');
   const [autorFiltro, setAutorFiltro] = useState('todos');
@@ -143,17 +147,13 @@ const CursosAdminPage = ({ academias = [], sedes = [], usuarios = [], vaultVersi
       notificar('No hay cursos que exportar con estos filtros.', 'warning');
       return;
     }
-    const celda = (valor) => {
-      let texto = String(valor ?? '');
-      if (/^[=+\-@]/.test(texto)) texto = `'${texto}`;
-      return `"${texto.replace(/"/g, '""')}"`;
-    };
-    const lineas = [[
-      'ID', 'Título', 'Autor', 'Origen', 'Videos', 'Acceso',
-      'Academias', 'Sedes', 'Alumnos', 'Estado'
-    ]];
-    filtradas.forEach(({ curso, acaIds, sedeIds, alumnos, global }) => {
-      lineas.push([
+    descargarCsv({
+      nombre: `cursos-accesos-${new Date().toISOString().slice(0, 10)}.csv`,
+      cabecera: [
+        'ID', 'Título', 'Autor', 'Origen', 'Videos', 'Acceso',
+        'Academias', 'Sedes', 'Alumnos', 'Estado'
+      ],
+      filas: filtradas.map(({ curso, acaIds, sedeIds, alumnos, global }) => [
         curso.id,
         curso.titulo,
         curso.autor || '',
@@ -164,18 +164,8 @@ const CursosAdminPage = ({ academias = [], sedes = [], usuarios = [], vaultVersi
         sedeIds.map((id) => nombreSede(sedesPorId.get(id))).join(' | '),
         alumnos,
         global ? 'Global' : (acaIds.length > 0 || sedeIds.length > 0 || alumnos > 0 ? 'Liberado' : 'Sin liberar')
-      ]);
+      ])
     });
-    const csv = `\uFEFF${lineas.map((linea) => linea.map(celda).join(';')).join('\r\n')}`;
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const enlace = document.createElement('a');
-    enlace.href = url;
-    enlace.download = `cursos-accesos-${new Date().toISOString().slice(0, 10)}.csv`;
-    document.body.appendChild(enlace);
-    enlace.click();
-    enlace.remove();
-    URL.revokeObjectURL(url);
     notificar(`Exportados ${filtradas.length} curso(s)`);
   };
 
@@ -291,6 +281,16 @@ const CursosAdminPage = ({ academias = [], sedes = [], usuarios = [], vaultVersi
         ultimaActualizacion: hoyIso()
       });
     });
+    agregarAuditoriaAlBatch(batch, {
+      accion: modal.modo,
+      origen: 'cursos',
+      cursos: cursos.filter((curso) => modal.ids.includes(curso.id)),
+      destinos: lista.map(({ tipo, id, destino }) => ({
+        tipo,
+        id,
+        nombre: tipo === 'academia' ? nombreAcademia(destino) : nombreSede(destino)
+      }))
+    });
     try {
       await batch.commit();
       notificar(`${modal.modo === 'liberar' ? 'Liberados' : 'Quitados'} ${modal.ids.length} curso(s) en ${lista.length} destino(s)`);
@@ -329,6 +329,12 @@ const CursosAdminPage = ({ academias = [], sedes = [], usuarios = [], vaultVersi
         actualizadoEn: hoyIso()
       });
     });
+    agregarAuditoriaAlBatch(batch, {
+      accion: activar ? 'global' : 'quitar-global',
+      origen: 'cursos',
+      cursos: filasSeleccionadas.map((fila) => fila.curso),
+      destinos: []
+    });
     try {
       await batch.commit();
       notificar(activar ? 'Cursos marcados como globales' : 'Acceso global retirado');
@@ -344,11 +350,34 @@ const CursosAdminPage = ({ academias = [], sedes = [], usuarios = [], vaultVersi
         <div>
           <h2 style={c.title}><VaultIcon name="layers" size={20} /> CURSOS</h2>
           <p style={c.subtitle}>
-            Catálogo completo: {cursos.length} cursos · {stats.videos} videos · {stats.importados} importados.
+            {vista === 'historial'
+              ? 'Registro de cambios de acceso: quién, qué y cuándo.'
+              : `Catálogo completo: ${cursos.length} cursos · ${stats.videos} videos · ${stats.importados} importados.`}
           </p>
         </div>
       </div>
 
+      <div style={c.viewTabs}>
+        <button
+          type="button"
+          onClick={() => setVista('catalogo')}
+          style={vista === 'catalogo' ? c.viewTabActive : c.viewTab}
+        >
+          <VaultIcon name="layers" size={12} /> CATÁLOGO
+        </button>
+        <button
+          type="button"
+          onClick={() => setVista('historial')}
+          style={vista === 'historial' ? c.viewTabActive : c.viewTab}
+        >
+          <VaultIcon name="activity" size={12} /> HISTORIAL
+        </button>
+      </div>
+
+      {vista === 'historial' ? (
+        <HistorialAccesosPage />
+      ) : (
+        <>
       <div style={c.stats}>
         <div style={c.stat}><strong>{cursos.length}</strong><span>cursos</span></div>
         <div style={c.stat}><strong>{stats.importados}</strong><span>importados</span></div>
@@ -606,6 +635,8 @@ const CursosAdminPage = ({ academias = [], sedes = [], usuarios = [], vaultVersi
           </div>
         </div>
       )}
+        </>
+      )}
 
       {cursoDetalle && (
         <CursoDetalleModal
@@ -626,6 +657,9 @@ const c = {
   head: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', flexWrap: 'wrap' },
   title: { margin: 0, color: '#d4af37', fontSize: '1.1rem', display: 'flex', alignItems: 'center', gap: '8px' },
   subtitle: { margin: '4px 0 0', color: '#888', fontSize: '0.72rem' },
+  viewTabs: { display: 'flex', gap: '6px', borderBottom: '1px solid #202020', paddingBottom: '7px' },
+  viewTab: { display: 'inline-flex', alignItems: 'center', gap: '5px', background: '#0d0d0d', border: '1px solid #262626', color: '#888', borderRadius: '999px', padding: '6px 10px', fontSize: '0.62rem', fontWeight: 800, cursor: 'pointer' },
+  viewTabActive: { display: 'inline-flex', alignItems: 'center', gap: '5px', background: '#d4af37', border: '1px solid #d4af37', color: '#000', borderRadius: '999px', padding: '6px 10px', fontSize: '0.62rem', fontWeight: 800, cursor: 'pointer' },
   stats: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(105px, 1fr))', gap: '8px' },
   stat: { background: '#0a0a0a', border: '1px solid #222', borderRadius: '8px', padding: '9px', display: 'flex', flexDirection: 'column', gap: '2px' },
   toolbar: { display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' },

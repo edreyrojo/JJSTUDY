@@ -10,6 +10,7 @@ import MarcasVideoAdminPage from './MarcasVideoAdminPage';
 import ImportarVaultPage from './ImportarVaultPage';
 import { sincronizarCodigosAcceso } from '../utils/teamsService';
 import { comprimirDataUrl } from '../utils/imageUtils';
+import { agregarAuditoriaAlBatch } from '../utils/auditoriaAccesos';
 
 const notify = (mensaje, tipo = 'success') => {
     Swal.fire({
@@ -183,7 +184,50 @@ const AdminPage = ({ onBack, vaultVersion = 0 }) => {
                 await deleteDoc(doc(db, collectionName, id));
                 notify('Registro eliminado');
             } else {
-                await updateDoc(doc(db, collectionName, id), data);
+                const esCambioAcceso = collectionName === 'usuarios' && data
+                    && Object.prototype.hasOwnProperty.call(data, 'cursos_liberados');
+                if (!esCambioAcceso) {
+                    await updateDoc(doc(db, collectionName, id), data);
+                    notify('Actualizado');
+                    return;
+                }
+
+                const usuario = usuarios.find((u) => u.id === id);
+                const antes = new Set((usuario?.cursos_liberados || []).map(String));
+                const despues = new Set(
+                    (Array.isArray(data.cursos_liberados) ? data.cursos_liberados : []).map(String)
+                );
+                const agregados = [...despues].filter((cursoId) => !antes.has(cursoId));
+                const quitados = [...antes].filter((cursoId) => !despues.has(cursoId));
+                const destino = {
+                    tipo: 'usuario',
+                    id,
+                    nombre: usuario?.email || usuario?.nombre || id
+                };
+                const resolverCurso = (cursoId) => {
+                    const curso = cursosPorId.get(String(cursoId));
+                    return { id: cursoId, titulo: curso?.titulo || String(cursoId) };
+                };
+
+                const batch = writeBatch(db);
+                batch.update(doc(db, collectionName, id), data);
+                if (agregados.length > 0) {
+                    agregarAuditoriaAlBatch(batch, {
+                        accion: 'liberar',
+                        origen: 'usuarios',
+                        cursos: agregados.map(resolverCurso),
+                        destinos: [destino]
+                    });
+                }
+                if (quitados.length > 0) {
+                    agregarAuditoriaAlBatch(batch, {
+                        accion: 'quitar',
+                        origen: 'usuarios',
+                        cursos: quitados.map(resolverCurso),
+                        destinos: [destino]
+                    });
+                }
+                await batch.commit();
                 notify('Actualizado');
             }
         } catch (error) {

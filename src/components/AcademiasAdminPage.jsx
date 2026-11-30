@@ -15,6 +15,7 @@ import { CURSOS } from '../data/vaultIndex';
 import { generarCodigoAcceso } from '../utils/teamsService';
 import { comprimirImagen } from '../utils/imageUtils';
 import { useDialogA11y } from '../hooks/useDialogA11y';
+import { agregarAuditoriaAlBatch } from '../utils/auditoriaAccesos';
 
 const hoyIso = () => new Date().toISOString();
 const limpiar = (valor) => String(valor || '').trim();
@@ -535,16 +536,37 @@ const AcademiasAdminPage = ({ academias = [], sedes = [], usuarios = [], vaultVe
         ? (sedeContenido.cursos_liberados || [])
         : (academia.cursos_liberados || [])
     );
-    if (actuales.has(cursoId)) actuales.delete(cursoId);
+    const estaba = actuales.has(cursoId);
+    if (estaba) actuales.delete(cursoId);
     else actuales.add(cursoId);
+    const destino = sedeContenido
+      ? {
+        tipo: 'sede',
+        id: sedeContenido.id,
+        nombre: sedeContenido.nombreSede || sedeContenido.nombre || 'Sede'
+      }
+      : {
+        tipo: 'academia',
+        id: academia.id,
+        nombre: nombreAcademia(academia)
+      };
+    const curso = cursos.find((item) => String(item.id) === String(cursoId));
     try {
       const ref = sedeContenido
         ? doc(db, 'sedes', sedeContenido.id)
         : doc(db, 'academias', academia.id);
-      await updateDoc(ref, {
+      const batch = writeBatch(db);
+      batch.update(ref, {
         cursos_liberados: [...actuales],
         ultimaActualizacion: hoyIso()
       });
+      agregarAuditoriaAlBatch(batch, {
+        accion: estaba ? 'quitar' : 'liberar',
+        origen: 'estructuras',
+        cursos: [{ id: cursoId, titulo: curso?.titulo || cursoId }],
+        destinos: [destino]
+      });
+      await batch.commit();
     } catch (error) {
       notify(`No se pudo actualizar el acceso: ${error.message}`, 'error');
     }
@@ -566,18 +588,45 @@ const AcademiasAdminPage = ({ academias = [], sedes = [], usuarios = [], vaultVe
         ? (sedeContenido.cursos_liberados || [])
         : (academia.cursos_liberados || [])
     );
+    const antes = new Set(actuales);
     cursosVisibles.forEach((curso) => {
       if (activar) actuales.add(curso.id);
       else actuales.delete(curso.id);
     });
+    const afectados = cursosVisibles.filter((curso) => (
+      activar ? !antes.has(curso.id) : antes.has(curso.id)
+    ));
+    if (afectados.length === 0) {
+      notify('No había cambios que aplicar.');
+      return;
+    }
+    const destinoAcceso = sedeContenido
+      ? {
+        tipo: 'sede',
+        id: sedeContenido.id,
+        nombre: sedeContenido.nombreSede || sedeContenido.nombre || 'Sede'
+      }
+      : {
+        tipo: 'academia',
+        id: academia.id,
+        nombre: nombreAcademia(academia)
+      };
     try {
       const ref = sedeContenido
         ? doc(db, 'sedes', sedeContenido.id)
         : doc(db, 'academias', academia.id);
-      await updateDoc(ref, {
+      const batch = writeBatch(db);
+      batch.update(ref, {
         cursos_liberados: [...actuales],
         ultimaActualizacion: hoyIso()
       });
+      agregarAuditoriaAlBatch(batch, {
+        accion: activar ? 'liberar' : 'quitar',
+        origen: 'estructuras',
+        cursos: afectados.map((curso) => ({ id: curso.id, titulo: curso.titulo })),
+        destinos: [destinoAcceso]
+      });
+      await batch.commit();
       notify(activar ? 'Cursos liberados' : 'Cursos quitados');
     } catch (error) {
       notify(`No se pudo actualizar el acceso: ${error.message}`, 'error');

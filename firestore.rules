@@ -391,6 +391,26 @@ service cloud.firestore {
       allow write: if esAdminTotal();
     }
 
+    // 6. AUDITORÍA DE ACCESOS
+    // Un documento por operación. Solo el admin puede leer y crear entradas
+    // propias; nadie puede editar ni borrar el historial.
+    match /auditoriaAccesos/{logId} {
+      allow read: if esAdminTotal();
+
+      allow create: if esAdminTotal()
+        && request.resource.data.actorUid == request.auth.uid
+        && request.resource.data.actorEmail == request.auth.token.get('email', '')
+        && request.resource.data.creadoEn == request.time
+        && request.resource.data.accion in
+          ['liberar', 'quitar', 'global', 'quitar-global', 'importar']
+        && request.resource.data.origen in
+          ['cursos', 'detalle', 'estructuras', 'usuarios', 'importar']
+        && request.resource.data.cursoIds.size() <= 500
+        && request.resource.data.destinos.size() <= 100;
+
+      allow update, delete: if false;
+    }
+
     match /rutas/{rutaId} {
       allow read: if esValidado();
       allow write: if esAdminTotal();

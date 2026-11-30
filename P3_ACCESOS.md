@@ -55,20 +55,31 @@ alumno que ya lo hereda no cambia nada visible, pero deja el permiso explícito.
 
 ## 3. Cómo se escribe
 
-Cada botón actualiza **un solo documento**:
+Cada botón actualiza **un solo documento** y registra la operación en el mismo
+`writeBatch`:
 
 ```js
-updateDoc(doc(db, tipo, id), {
+const batch = writeBatch(db);
+batch.update(doc(db, tipo, id), {
   cursos_liberados: liberar ? arrayUnion(cursoId) : arrayRemove(cursoId),
   ultimaActualizacion: new Date().toISOString()
 });
+agregarAuditoriaAlBatch(batch, {
+  accion: liberar ? 'liberar' : 'quitar',
+  origen: 'detalle',
+  cursos: [{ id: curso.id, titulo: curso.titulo }],
+  destinos: [{ tipo, id, nombre }]
+});
+await batch.commit();
 ```
 
+- El cambio de acceso y el log son atómicos.
 - `arrayUnion` / `arrayRemove` son atómicos: no pisan cambios hechos desde otra
   pestaña o por otro admin.
 - Los botones se bloquean mientras hay una escritura en curso.
 - La UI se actualiza cuando llega el snapshot de `academias`, `sedes` o
   `usuarios`; no hay actualización optimista.
+- El historial se consulta en **CURSOS → HISTORIAL** (`P4_AUDITORIA.md`).
 
 ## 4. Cursos globales
 
@@ -124,8 +135,7 @@ Probado con un catálogo simulado de 237 cursos y 60 alumnos:
 
 ## 8. Pendientes
 
-- **Auditoría**: requiere una colección nueva (`auditoria_accesos`) y reglas de
-  Firestore. No se añadió para no desplegar reglas desde este entorno.
-- Historial de cambios por curso y destino.
+- **Auditoría**: implementada en **`P4_AUDITORIA.md`**.
 - Exportar también el detalle (quién tiene acceso directo/heredado).
 - Paginación o virtualización si se superan varios cientos de alumnos.
+- Deshacer una operación de acceso desde el historial.

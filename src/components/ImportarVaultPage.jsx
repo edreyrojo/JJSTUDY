@@ -7,11 +7,11 @@ import {
   deleteDoc,
   doc,
   onSnapshot,
-  setDoc,
-  updateDoc
+  writeBatch
 } from 'firebase/firestore';
 import Swal from 'sweetalert2';
 import VaultIcon from './VaultIcon';
+import { agregarAuditoriaAlBatch } from '../utils/auditoriaAccesos';
 import {
   extraerDriveFolderId,
   listarVideosDeCarpeta,
@@ -553,7 +553,8 @@ const ImportarVaultPage = () => {
     setImportando(true);
     try {
       const cursoRef = doc(collection(db, 'cursosVault'));
-      await setDoc(cursoRef, {
+      const batch = writeBatch(db);
+      batch.set(cursoRef, {
         titulo: nombreCurso,
         autor: autorFinal,
         categoria: categoriaFinal,
@@ -569,11 +570,28 @@ const ImportarVaultPage = () => {
       });
 
       if (acceso === 'academia' && academiaDestino) {
-        await updateDoc(doc(db, 'academias', academiaDestino), {
+        batch.update(doc(db, 'academias', academiaDestino), {
           cursos_liberados: arrayUnion(cursoRef.id),
           ultimaActualizacion: hoyIso()
         });
       }
+
+      const academiaInfo = academias.find((aca) => aca.id === academiaDestino);
+      agregarAuditoriaAlBatch(batch, {
+        accion: 'importar',
+        origen: 'importar',
+        cursos: [{ id: cursoRef.id, titulo: nombreCurso }],
+        destinos: acceso === 'academia' && academiaDestino
+          ? [{
+            tipo: 'academia',
+            id: academiaDestino,
+            nombre: academiaInfo?.nombreAcademia || academiaInfo?.nombre || 'Academia'
+          }]
+          : [],
+        extra: { global: acceso === 'todos' }
+      });
+
+      await batch.commit();
 
       notify(
         academiaDestino && acceso === 'academia'
@@ -682,17 +700,29 @@ const ImportarVaultPage = () => {
       // En el editor no abrimos otra alerta encima del modal: los nombres
       // muy parecidos se integran al autor existente para no duplicarlo.
       const autorFinal = await resolverAutor(editDraft.autor, { preguntar: false });
-      await updateDoc(doc(db, 'cursosVault', cursoEditando.id), {
+      const accesoAnterior = cursoEditando.acceso === 'todos' ? 'todos' : 'academia';
+      const accesoNuevo = editDraft.acceso === 'todos' ? 'todos' : 'academia';
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'cursosVault', cursoEditando.id), {
         titulo: tituloFinal,
         autor: autorFinal,
         categoria: resolverCategoria(editDraft.categoria),
-        acceso: editDraft.acceso === 'todos' ? 'todos' : 'academia',
+        acceso: accesoNuevo,
         ejes: editDraft.ejes,
         tags: editDraft.etiquetas,
         mostrarVolumenes: volumenes.length > 1 ? true : editDraft.mostrarVolumenes,
         volumenes,
         actualizadoEn: hoyIso()
       });
+      if (accesoNuevo !== accesoAnterior) {
+        agregarAuditoriaAlBatch(batch, {
+          accion: accesoNuevo === 'todos' ? 'global' : 'quitar-global',
+          origen: 'importar',
+          cursos: [{ id: cursoEditando.id, titulo: tituloFinal }],
+          destinos: []
+        });
+      }
+      await batch.commit();
       notify('Curso actualizado');
       setCursoEditando(null);
       setEditDraft(null);
