@@ -221,7 +221,7 @@ const HubPage = ({
         { id: 'mapa', label: 'MAPA', description: 'Explora posiciones, autores y cursos', route: 'mapa', icon: 'map' },
         { id: 'rutas', label: 'RUTAS', description: 'Tus rutas de aprendizaje liberadas', route: 'rutas_aprendizaje', icon: 'route' },
         { id: 'notas', label: 'BITÁCORA', description: 'Repasa tus apuntes técnicos', route: 'notas_hub', icon: 'notebook' },
-        { id: 'buscar', label: 'BUSCAR', description: 'Por nombre, posición o etiqueta', route: 'busqueda', icon: 'search' },
+        { id: 'buscar', label: 'BUSCAR', description: 'Por nombre, autor, posición o etiqueta', route: 'busqueda', icon: 'search' },
         { id: 'timer', label: 'TIMER', description: 'Rounds, descansos y control', route: 'timer', icon: 'timer' },
         { id: 'instalar', label: 'INSTALAR', description: 'Acceso directo en tu dispositivo', route: 'instalar', icon: 'download' },
         { id: 'micuenta', label: 'MI PERFIL', description: 'Datos, cinturón y contacto', route: 'mi_cuenta', icon: 'user' }

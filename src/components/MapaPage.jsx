@@ -715,7 +715,8 @@ const MapaPage = ({
                                         {!tieneAcceso(t) && <VaultIcon name="lock" size={12} color="#d4af37" />}
                                         <span>{t.nombre}</span>
                                     </span>
-                                    <span style={{ color: '#777', fontSize: '0.68rem' }}>{t.cursoTitulo} • {t.volumenNombre}</span>
+                                    <span style={{ color: '#d4af37', fontSize: '0.66rem', fontWeight: 600 }}>{t.autor}</span>
+                                    <span style={{ color: '#777', fontSize: '0.66rem' }}>{t.cursoTitulo} • {t.volumenNombre}</span>
                                     <span style={{ display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
                                         {esVideoGratis(t) && (
                                             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.58rem', background: '#d4af37', color: '#000', borderRadius: '3px', padding: '1px 5px', fontWeight: 'bold' }}>
@@ -747,7 +748,8 @@ const MapaPage = ({
                                         {!tieneAcceso(t) && <VaultIcon name="lock" size={12} color="#d4af37" />}
                                         <span>{t.nombre}</span>
                                     </span>
-                                    <span style={{ color: '#777', fontSize: '0.66rem' }}>{t.cursoTitulo} • {t.volumenNombre}</span>
+                                    <span style={{ color: '#d4af37', fontSize: '0.64rem', fontWeight: 600 }}>{t.autor}</span>
+                                    <span style={{ color: '#777', fontSize: '0.64rem' }}>{t.cursoTitulo} • {t.volumenNombre}</span>
                                     <span style={{ display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
                                         {esVideoGratis(t) && (
                                             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.58rem', background: '#d4af37', color: '#000', borderRadius: '3px', padding: '1px 5px', fontWeight: 'bold' }}>
