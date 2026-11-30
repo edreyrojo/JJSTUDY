@@ -1,13 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import VaultIcon from './VaultIcon';
 import {
-    leccionesDeRuta,
     mapaVideos,
-    progresoRuta,
     resolverLeccion,
     rutasParaUsuario,
     esAdminRutas
 } from '../utils/rutasAprendizaje';
+import { progresoEfectivo, siguienteLeccion } from '../utils/progresoRutas';
 import { obtenerCurso } from '../data/vaultIndex';
 
 const iconoFuente = (fuente) => (fuente === 'youtube' ? 'youtube' : fuente === 'drive' ? 'drive' : 'bookOpen');
@@ -19,6 +18,10 @@ const RutasAprendizajePage = ({
     rutas = [],
     videos = [],
     asignaciones = [],
+    progresoRutas = {},
+    onIniciarRuta,
+    onAbrirLeccionRuta,
+    onCompletarLeccionRuta,
     onSelectVideo,
     onOpenBuilder,
     onOpenMapa
@@ -41,8 +44,8 @@ const RutasAprendizajePage = ({
 
     const rutasConProgreso = useMemo(() => liberadas.map((ruta) => ({
         ...ruta,
-        progreso: progresoRuta(ruta, vistos, videosPorId)
-    })), [liberadas, vistos, videosPorId]);
+        progreso: progresoEfectivo(ruta, progresoRutas[ruta.id], vistos, videosPorId)
+    })), [liberadas, progresoRutas, vistos, videosPorId]);
 
     const totalLecciones = rutasConProgreso.reduce((n, r) => n + r.progreso.total, 0);
     const totalVistas = rutasConProgreso.reduce((n, r) => n + r.progreso.completadas, 0);
@@ -64,6 +67,7 @@ const RutasAprendizajePage = ({
     const abrirLeccion = (ruta, leccion) => {
         const playable = resolverLeccion(leccion, videosPorId);
         if (!playable) return;
+        onAbrirLeccionRuta?.(ruta, leccion);
         if (!onSelectVideo) return;
         onSelectVideo({
             ...playable,
@@ -73,12 +77,15 @@ const RutasAprendizajePage = ({
         });
     };
 
+    const abrirRuta = (ruta) => {
+        onIniciarRuta?.(ruta);
+        setRutaAbiertaId(ruta.id);
+    };
+
     const continuarRuta = (ruta) => {
-        const lecciones = leccionesDeRuta(ruta);
-        const pendiente = lecciones.find((leccion) => {
-            const playable = resolverLeccion(leccion, videosPorId);
-            return playable && !vistos.includes(playable.id);
-        }) || lecciones[0];
+        const progreso = ruta.progreso
+            || progresoEfectivo(ruta, progresoRutas[ruta.id], vistos, videosPorId);
+        const pendiente = siguienteLeccion(ruta, progreso.completadasSet, videosPorId);
         if (pendiente) abrirLeccion(ruta, pendiente);
     };
 
@@ -211,9 +218,9 @@ const RutasAprendizajePage = ({
                                     <TarjetaRuta
                                         key={ruta.id}
                                         ruta={ruta}
+                                        progreso={ruta.progreso}
                                         videosPorId={videosPorId}
-                                        vistos={vistos}
-                                        onAbrir={() => setRutaAbiertaId(ruta.id)}
+                                        onAbrir={() => abrirRuta(ruta)}
                                         onContinuar={() => continuarRuta(ruta)}
                                     />
                                 ))}
@@ -225,11 +232,12 @@ const RutasAprendizajePage = ({
                 {rutaAbierta && (
                     <DetalleRuta
                         ruta={rutaAbierta}
+                        progreso={rutaAbierta.progreso}
                         videosPorId={videosPorId}
-                        vistos={vistos}
                         esMovil={esMovil}
                         onVolver={() => setRutaAbiertaId(null)}
                         onAbrirLeccion={(leccion) => abrirLeccion(rutaAbierta, leccion)}
+                        onCompletarLeccion={(leccion, completar) => onCompletarLeccionRuta?.(rutaAbierta, leccion, completar)}
                         onContinuar={() => continuarRuta(rutaAbierta)}
                         onOpenMapa={onOpenMapa}
                     />
@@ -247,10 +255,8 @@ const RutasAprendizajePage = ({
 /* ------------------------------------------------------------------ */
 /* TARJETA DE RUTA                                                     */
 /* ------------------------------------------------------------------ */
-const TarjetaRuta = ({ ruta, videosPorId, vistos, onAbrir, onContinuar }) => {
-    const lecciones = leccionesDeRuta(ruta);
+const TarjetaRuta = ({ ruta, progreso, videosPorId, onAbrir, onContinuar }) => {
     const secciones = (ruta.secciones || []).length;
-    const progreso = progresoRuta(ruta, vistos, videosPorId);
     const completa = progreso.total > 0 && progreso.porcentaje === 100;
 
     return (
@@ -279,7 +285,7 @@ const TarjetaRuta = ({ ruta, videosPorId, vistos, onAbrir, onContinuar }) => {
 
             {ruta.descripcion && <p style={s.cardDescription}>{ruta.descripcion}</p>}
 
-            <LienzoRuta ruta={ruta} videosPorId={videosPorId} vistos={vistos} />
+            <LienzoRuta ruta={ruta} videosPorId={videosPorId} completadasSet={progreso.completadasSet} />
 
             <div style={s.cardFooter}>
                 <div style={s.cardProgress}>
@@ -289,7 +295,7 @@ const TarjetaRuta = ({ ruta, videosPorId, vistos, onAbrir, onContinuar }) => {
                     <span style={s.progressLabel}>{progreso.completadas} de {progreso.total} completadas</span>
                 </div>
                 <div style={s.cardActions}>
-                    <button type="button" onClick={onContinuar} style={s.primaryBtn} disabled={lecciones.length === 0}>
+                    <button type="button" onClick={onContinuar} style={s.primaryBtn} disabled={progreso.total === 0}>
                         <VaultIcon name={progreso.completadas > 0 ? 'play' : 'route'} size={13} />
                         {progreso.completadas > 0 ? 'CONTINUAR' : 'EMPEZAR'}
                     </button>
@@ -305,7 +311,7 @@ const TarjetaRuta = ({ ruta, videosPorId, vistos, onAbrir, onContinuar }) => {
 /* ------------------------------------------------------------------ */
 /* LIENZO: MINI MAPA DE SECCIONES                                      */
 /* ------------------------------------------------------------------ */
-const LienzoRuta = ({ ruta, videosPorId, vistos, grande = false }) => {
+const LienzoRuta = ({ ruta, videosPorId, completadasSet = new Set(), grande = false }) => {
     const secciones = (ruta.secciones || []).filter((sec) => (sec.lecciones || []).length > 0).slice(0, 7);
     if (secciones.length === 0) {
         return (
@@ -324,8 +330,11 @@ const LienzoRuta = ({ ruta, videosPorId, vistos, grande = false }) => {
         const x = margen + paso * i;
         const y = alto / 2 + (i % 2 === 0 ? -1 : 1) * (grande ? 30 : 18);
         const lecciones = seccion.lecciones || [];
-        const ids = lecciones.map((l) => resolverLeccion(l, videosPorId)?.id).filter(Boolean);
-        const completadas = ids.filter((id) => vistos.includes(id)).length;
+        const ids = lecciones
+            .filter((l) => resolverLeccion(l, videosPorId))
+            .map((l) => l.id || l.ref)
+            .filter(Boolean);
+        const completadas = ids.filter((id) => completadasSet.has(String(id))).length;
         return { x, y, completadas, total: ids.length, titulo: seccion.titulo, i };
     });
 
@@ -371,9 +380,11 @@ const LienzoRuta = ({ ruta, videosPorId, vistos, grande = false }) => {
 /* ------------------------------------------------------------------ */
 /* DETALLE DE RUTA                                                     */
 /* ------------------------------------------------------------------ */
-const DetalleRuta = ({ ruta, videosPorId, vistos, esMovil, onVolver, onAbrirLeccion, onContinuar, onOpenMapa }) => {
-    const progreso = progresoRuta(ruta, vistos, videosPorId);
+const DetalleRuta = ({ ruta, progreso, videosPorId, esMovil, onVolver, onAbrirLeccion, onCompletarLeccion, onContinuar, onOpenMapa }) => {
     const completa = progreso.total > 0 && progreso.porcentaje === 100;
+    const completadaTexto = progreso.completadaEn?.toDate
+        ? new Intl.DateTimeFormat('es-MX', { day: '2-digit', month: 'short', year: 'numeric' }).format(progreso.completadaEn.toDate())
+        : '';
 
     return (
         <div style={s.detail}>
@@ -404,6 +415,9 @@ const DetalleRuta = ({ ruta, videosPorId, vistos, esMovil, onVolver, onAbrirLecc
                 }}>
                     <strong style={{ color: completa ? '#4CAF50' : '#d4af37' }}>{progreso.porcentaje}%</strong>
                     <span>{progreso.completadas}/{progreso.total}</span>
+                    {completa && completadaTexto && (
+                        <span style={s.completedNote}>Completada el {completadaTexto}</span>
+                    )}
                     <button type="button" onClick={onContinuar} style={s.primaryBtn} disabled={progreso.total === 0}>
                         <VaultIcon name={progreso.completadas ? 'play' : 'route'} size={13} />
                         {completa ? 'REPASAR' : progreso.completadas ? 'CONTINUAR' : 'EMPEZAR'}
@@ -412,7 +426,7 @@ const DetalleRuta = ({ ruta, videosPorId, vistos, esMovil, onVolver, onAbrirLecc
             </section>
 
             <div style={s.detailLienzo}>
-                <LienzoRuta ruta={ruta} videosPorId={videosPorId} vistos={vistos} grande={!esMovil} />
+                <LienzoRuta ruta={ruta} completadasSet={progreso.completadasSet} grande={!esMovil} />
             </div>
 
             {(ruta.cursosLiberados || []).length > 0 && (
@@ -443,6 +457,17 @@ const DetalleRuta = ({ ruta, videosPorId, vistos, esMovil, onVolver, onAbrirLecc
                 {(ruta.secciones || []).map((seccion, sIndice) => {
                     const lecciones = seccion.lecciones || [];
                     if (lecciones.length === 0) return null;
+                    const resueltas = lecciones
+                        .map((leccion) => ({
+                            ...leccion,
+                            seccionId: seccion.id,
+                            playable: resolverLeccion({ ...leccion, seccionId: seccion.id }, videosPorId)
+                        }))
+                        .filter((leccion) => leccion.playable);
+                    const completadasSeccion = resueltas.filter((leccion) => (
+                        progreso.completadasSet.has(String(leccion.id || leccion.ref))
+                    )).length;
+                    const seccionCompleta = resueltas.length > 0 && completadasSeccion === resueltas.length;
                     return (
                         <section key={seccion.id || sIndice} style={s.sectionBlock}>
                             <div style={s.sectionHead}>
@@ -451,38 +476,55 @@ const DetalleRuta = ({ ruta, videosPorId, vistos, esMovil, onVolver, onAbrirLecc
                                     <h3 style={s.sectionTitle}>{seccion.titulo || `Sección ${sIndice + 1}`}</h3>
                                     {seccion.descripcion && <p style={s.sectionDescription}>{seccion.descripcion}</p>}
                                 </div>
-                                <span style={s.sectionCount}>{lecciones.length} {lecciones.length === 1 ? 'lección' : 'lecciones'}</span>
+                                <span style={s.sectionCount}>
+                                    {seccionCompleta && <VaultIcon name="checkCircle" size={11} color="#4CAF50" />}
+                                    {completadasSeccion}/{resueltas.length}
+                                </span>
                             </div>
                             <div style={s.lessons}>
-                                {lecciones.map((leccion, lIndice) => {
-                                    const playable = resolverLeccion({ ...leccion, seccionId: seccion.id }, videosPorId);
-                                    if (!playable) return null;
-                                    const visto = vistos.includes(playable.id);
+                                {resueltas.map((leccion, lIndice) => {
+                                    const playable = leccion.playable;
+                                    const clave = String(leccion.id || leccion.ref);
+                                    const visto = progreso.completadasSet.has(clave);
                                     const fuente = leccion.tipo === 'video' ? leccion.fuente : 'drive';
                                     return (
-                                        <button
-                                            key={`${leccion.ref}-${lIndice}`}
-                                            type="button"
-                                            onClick={() => onAbrirLeccion({ ...leccion, seccionId: seccion.id })}
+                                        <div
+                                            key={clave || `${leccion.ref}-${lIndice}`}
                                             style={s.lesson}
                                             className="rutas-lesson"
                                         >
-                                            <span style={{ ...s.lessonIndex, borderColor: visto ? 'rgba(76,175,80,0.5)' : 'rgba(212,175,55,0.35)', color: visto ? '#4CAF50' : '#d4af37' }}>
-                                                {visto ? <VaultIcon name="check" size={12} /> : String(lIndice + 1).padStart(2, '0')}
-                                            </span>
-                                            <span style={s.lessonBody}>
-                                                <span style={s.lessonTitle}>{playable.titulo}</span>
-                                                <span style={s.lessonMeta}>
-                                                    <VaultIcon name={iconoFuente(fuente)} size={10} />
-                                                    {fuente === 'youtube' ? 'YouTube' : fuente === 'drive' ? 'Drive' : 'Vault'}
-                                                    {playable.cursoTitulo ? <> <span style={s.metaDot} /> {playable.cursoTitulo}</> : null}
-                                                    {playable.duracion ? <> <span style={s.metaDot} /> {playable.duracion}</> : null}
+                                            <button
+                                                type="button"
+                                                onClick={() => onAbrirLeccion(leccion)}
+                                                style={s.lessonMain}
+                                            >
+                                                <span style={{ ...s.lessonIndex, borderColor: visto ? 'rgba(76,175,80,0.5)' : 'rgba(212,175,55,0.35)', color: visto ? '#4CAF50' : '#d4af37' }}>
+                                                    {visto ? <VaultIcon name="check" size={12} /> : String(lIndice + 1).padStart(2, '0')}
                                                 </span>
-                                            </span>
-                                            <span style={s.lessonPlay}>
-                                                <VaultIcon name="play" size={13} />
-                                            </span>
-                                        </button>
+                                                <span style={s.lessonBody}>
+                                                    <span style={s.lessonTitle}>{playable.titulo}</span>
+                                                    <span style={s.lessonMeta}>
+                                                        <VaultIcon name={iconoFuente(fuente)} size={10} />
+                                                        {fuente === 'youtube' ? 'YouTube' : fuente === 'drive' ? 'Drive' : 'Vault'}
+                                                        {playable.cursoTitulo ? <> <span style={s.metaDot} /> {playable.cursoTitulo}</> : null}
+                                                        {playable.duracion ? <> <span style={s.metaDot} /> {playable.duracion}</> : null}
+                                                    </span>
+                                                </span>
+                                                <span style={s.lessonPlay}>
+                                                    <VaultIcon name="play" size={13} />
+                                                </span>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => onCompletarLeccion(leccion, !visto)}
+                                                style={visto ? s.lessonDoneOn : s.lessonDone}
+                                                aria-pressed={visto}
+                                                aria-label={visto ? 'Marcar lección como no completada' : 'Marcar lección como completada'}
+                                                title={visto ? 'Quitar completada' : 'Marcar como completada'}
+                                            >
+                                                <VaultIcon name={visto ? 'check' : 'circle'} size={14} />
+                                            </button>
+                                        </div>
                                     );
                                 })}
                             </div>
@@ -655,12 +697,25 @@ const s = {
     },
     sectionTitle: { display: 'flex', alignItems: 'center', gap: '6px', margin: 0, color: '#e5e5e5', fontSize: '0.78rem', fontWeight: 800 },
     sectionDescription: { margin: '3px 0 0', color: '#777', fontSize: '0.6rem', lineHeight: 1.4 },
-    sectionCount: { marginLeft: 'auto', color: '#666', fontSize: '0.52rem', whiteSpace: 'nowrap' },
+    sectionCount: { marginLeft: 'auto', color: '#666', fontSize: '0.52rem', whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: '4px' },
     lessons: { display: 'flex', flexDirection: 'column', gap: '5px' },
     lesson: {
-        display: 'flex', alignItems: 'center', gap: '9px', width: '100%', textAlign: 'left', background: '#0c0c0c',
-        border: '1px solid #1d1d1d', borderRadius: '8px', padding: '8px', cursor: 'pointer', color: '#fff'
+        display: 'flex', alignItems: 'center', gap: '6px', width: '100%', textAlign: 'left', background: '#0c0c0c',
+        border: '1px solid #1d1d1d', borderRadius: '8px', padding: '6px', cursor: 'default', color: '#fff'
     },
+    lessonMain: {
+        flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: '9px', background: 'transparent',
+        border: 'none', padding: '2px', textAlign: 'left', color: 'inherit', cursor: 'pointer'
+    },
+    lessonDone: {
+        width: '30px', height: '30px', flexShrink: 0, borderRadius: '50%', display: 'flex', alignItems: 'center',
+        justifyContent: 'center', background: '#080808', border: '1px solid #333', color: '#666', cursor: 'pointer'
+    },
+    lessonDoneOn: {
+        width: '30px', height: '30px', flexShrink: 0, borderRadius: '50%', display: 'flex', alignItems: 'center',
+        justifyContent: 'center', background: 'rgba(76,175,80,0.12)', border: '1px solid rgba(76,175,80,0.5)', color: '#4CAF50', cursor: 'pointer'
+    },
+    completedNote: { color: '#4CAF50', fontSize: '0.56rem', fontWeight: 700 },
     lessonIndex: {
         width: '30px', height: '30px', flexShrink: 0, borderRadius: '7px', display: 'flex', alignItems: 'center',
         justifyContent: 'center', border: '1px solid', background: '#070707', fontSize: '0.54rem', fontWeight: 800

@@ -1,12 +1,16 @@
 export const LIMITE_CURSOS_AUDITORIA = 500;
-export const LIMITE_DESTINOS_AUDITORIA = 100;
+export const LIMITE_DESTINOS_AUDITORIA = 500;
 
 export const ACCIONES_AUDITORIA = [
   'liberar',
   'quitar',
   'global',
   'quitar-global',
-  'importar'
+  'importar',
+  'asignar-ruta',
+  'quitar-ruta',
+  'pausar-ruta',
+  'reactivar-ruta'
 ];
 
 export const ORIGENES_AUDITORIA = [
@@ -14,7 +18,8 @@ export const ORIGENES_AUDITORIA = [
   'detalle',
   'estructuras',
   'usuarios',
-  'importar'
+  'importar',
+  'rutas'
 ];
 
 const recortar = (valor, maximo = 160) => String(valor ?? '').slice(0, maximo);

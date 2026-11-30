@@ -41,6 +41,7 @@ const AccionBadge = ({ accion }) => {
 const EntradaHistorial = ({ log, abierto, onToggle }) => {
   const cursos = cursosDe(log);
   const destinos = destinosDe(log);
+  const rutaNombre = log.rutaNombre || '';
   const totalCursos = Number(log.resumen?.cursos ?? cursos.length);
   const totalDestinos = Number(log.resumen?.destinos ?? destinos.length);
 
@@ -74,7 +75,11 @@ const EntradaHistorial = ({ log, abierto, onToggle }) => {
         </div>
 
         <div style={a.resumen}>
-          <span style={a.contador}>{totalCursos} curso(s)</span>
+          {rutaNombre ? (
+            <span style={a.contador}>Ruta: {rutaNombre}</span>
+          ) : (
+            <span style={a.contador}>{totalCursos} curso(s)</span>
+          )}
           {totalDestinos > 0 ? (
             <span style={a.destinos}>
               → {destinos.slice(0, 2).map((destino) => destino.nombre).join(', ')}
@@ -95,6 +100,15 @@ const EntradaHistorial = ({ log, abierto, onToggle }) => {
 
       {abierto && (
         <div style={a.detalle}>
+          {rutaNombre && (
+            <>
+              <div style={a.detalleGrupo}>RUTA</div>
+              <div style={a.chips}>
+                <span style={a.chipDestino}>{rutaNombre}</span>
+              </div>
+            </>
+          )}
+
           <div style={a.detalleGrupo}>CURSOS ({totalCursos})</div>
           {cursos.length === 0 ? (
             <div style={a.muted}>Sin cursos asociados.</div>
@@ -182,6 +196,7 @@ export const HistorialAccesosLista = ({
         log.actorNombre,
         log.actorEmail,
         log.actorUid,
+        log.rutaNombre,
         ACCION_META[log.accion]?.label,
         ORIGEN_LABEL[log.origen],
         ...cursosDe(log).map((curso) => `${curso.titulo} ${curso.id}`),
@@ -203,7 +218,7 @@ export const HistorialAccesosLista = ({
     descargarCsv({
       nombre: `historial-accesos-${new Date().toISOString().slice(0, 10)}.csv`,
       cabecera: [
-        'Fecha', 'Fecha ISO', 'Actor', 'Correo', 'Acción', 'Origen',
+        'Fecha', 'Fecha ISO', 'Actor', 'Correo', 'Acción', 'Origen', 'Ruta',
         'Total cursos', 'Total destinos', 'Cursos', 'Destinos'
       ],
       filas: filtrados.map((log) => {
@@ -215,6 +230,7 @@ export const HistorialAccesosLista = ({
           log.actorEmail || '',
           ACCION_META[log.accion]?.label || log.accion,
           ORIGEN_LABEL[log.origen] || log.origen,
+          log.rutaNombre || '',
           Number(log.resumen?.cursos ?? cursosDe(log).length),
           Number(log.resumen?.destinos ?? destinosDe(log).length),
           cursosDe(log).map((curso) => curso.titulo).join(' | '),
@@ -267,6 +283,10 @@ export const HistorialAccesosLista = ({
           <option value="global">Hacer global</option>
           <option value="quitar-global">Quitar global</option>
           <option value="importar">Importar</option>
+          <option value="asignar-ruta">Asignar ruta</option>
+          <option value="quitar-ruta">Quitar ruta</option>
+          <option value="pausar-ruta">Pausar ruta</option>
+          <option value="reactivar-ruta">Reactivar ruta</option>
         </select>
         <select value={actor} onChange={(event) => setActor(event.target.value)} style={a.select} aria-label="Actor">
           <option value="todos">Todos los actores</option>

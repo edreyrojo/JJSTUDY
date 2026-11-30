@@ -41,6 +41,12 @@ borra un curso, el historial sigue siendo legible.
 | USUARIOS → añadir/quitar instruccional | `usuarios` | `liberar` / `quitar` |
 | IMPORTAR → curso nuevo | `importar` | `importar` |
 | IMPORTAR → editar acceso del curso | `importar` | `global` / `quitar-global` |
+| RUTAS → asignar destinos | `rutas` | `asignar-ruta` |
+| RUTAS → quitar destinos | `rutas` | `quitar-ruta` |
+| RUTAS → pausar / reactivar | `rutas` | `pausar-ruta` / `reactivar-ruta` |
+
+Las operaciones de rutas guardan además `rutaId` y `rutaNombre` en la entrada.
+No afectan cursos, así que `cursos` queda vacío y el historial muestra la ruta.
 
 El log se escribe **en el mismo `writeBatch`** que el cambio de acceso. Si falla
 una de las dos escrituras, no se aplica ninguna.
@@ -53,7 +59,7 @@ una de las dos escrituras, no se aplica ninguna.
 - Filtros: texto (actor, curso, destino), acción, actor y periodo.
 - Cada fila muestra fecha, acción, origen, actor, número de cursos y destinos.
 - Al expandir: lista de cursos y destinos.
-- Exportación CSV de lo filtrado.
+- Exportación CSV de lo filtrado, con columna **Ruta** cuando aplica.
 - Se cargan 100 operaciones; el botón **CARGAR MÁS** sube hasta 500.
 
 **Ficha de curso → HISTORIAL**
@@ -74,11 +80,12 @@ match /auditoriaAccesos/{logId} {
     && request.resource.data.actorEmail == request.auth.token.get('email', '')
     && request.resource.data.creadoEn == request.time
     && request.resource.data.accion in
-      ['liberar', 'quitar', 'global', 'quitar-global', 'importar']
+      ['liberar', 'quitar', 'global', 'quitar-global', 'importar',
+       'asignar-ruta', 'quitar-ruta', 'pausar-ruta', 'reactivar-ruta']
     && request.resource.data.origen in
-      ['cursos', 'detalle', 'estructuras', 'usuarios', 'importar']
+      ['cursos', 'detalle', 'estructuras', 'usuarios', 'importar', 'rutas']
     && request.resource.data.cursoIds.size() <= 500
-    && request.resource.data.destinos.size() <= 100;
+    && request.resource.data.destinos.size() <= 500;
 
   allow update, delete: if false;
 }
@@ -103,7 +110,7 @@ npx firebase-tools deploy --only firestore:indexes --project jjstudy-a1a4c
 
 ## 5. Límites
 
-- `cursoIds` se corta a 500 y `destinos` a 100 por entrada.
+- `cursoIds` se corta a 500 y `destinos` a 500 por entrada.
 - Los títulos se recortan a 160 caracteres.
 - Firestore limita un batch a 500 escrituras. Un bulk actualiza un documento
   por destino, no por curso.
@@ -117,7 +124,7 @@ npx firebase-tools deploy --only firestore:indexes --project jjstudy-a1a4c
 
 ## 6. Verificación
 
-- Payload puro probado con Node: deduplicación, límites 500/100, recorte de
+- Payload puro probado con Node: deduplicación, límites 500/500, recorte de
   títulos, destinos sin id y campos de actor.
 - CSV: BOM, separador `;`, escape de comillas y fórmulas.
 - UI con 6 operaciones simuladas:

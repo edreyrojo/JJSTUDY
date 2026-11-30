@@ -9,7 +9,8 @@ import {
     deleteDoc,
     getDocs,
     query,
-    where
+    where,
+    writeBatch
 } from 'firebase/firestore';
 import Swal from 'sweetalert2';
 import VaultIcon from './VaultIcon';
@@ -34,6 +35,7 @@ import {
     resolverLeccion,
     normalizar
 } from '../utils/rutasAprendizaje';
+import { agregarAuditoriaAlBatch } from '../utils/auditoriaAccesos';
 
 const notify = (mensaje, tipo = 'success') => {
     Swal.fire({
@@ -56,6 +58,7 @@ const notify = (mensaje, tipo = 'success') => {
 const clonar = (valor) => JSON.parse(JSON.stringify(valor));
 const nuevoId = () => `id-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 const isoAhora = () => new Date().toISOString();
+const MAX_DESTINOS_LOTE = 400;
 
 const RutasAdminPage = ({ onBack, usuario }) => {
     const [ancho, setAncho] = useState(() => (typeof window !== 'undefined' ? window.innerWidth : 1200));
@@ -685,32 +688,181 @@ const RutasAdminPage = ({ onBack, usuario }) => {
         [asignaciones, draft?.id]
     );
 
-    const toggleDestino = async (destinoTipo, destinoId, destinoNombre) => {
-        if (!draft?.id) return notify('Guarda la ruta primero para asignar destinos.', 'error');
-        const existente = asignacionesRuta.find((a) => a.destinoTipo === destinoTipo && a.destinoId === destinoId);
+    const destinoAuditoria = (tipo, id, nombre) => ({
+        tipo: ['academia', 'sede'].includes(tipo) ? tipo : 'usuario',
+        id,
+        nombre: nombre || id
+    });
+
+    const auditarRuta = (batch, accion, destinos = [], extra = {}) => {
+        agregarAuditoriaAlBatch(batch, {
+            accion,
+            origen: 'rutas',
+            cursos: [],
+            destinos,
+            extra: {
+                rutaId: draft?.id || '',
+                rutaNombre: draft?.nombre || 'Ruta',
+                ...extra
+            }
+        });
+    };
+
+    const asignarDestinos = async (destinos = [], expiraEn = '') => {
+        if (!draft?.id || destinos.length === 0) return false;
+        const ya = new Set(asignacionesRuta.map((a) => `${a.destinoTipo}:${a.destinoId}`));
+        const nuevos = destinos.filter((d) => !ya.has(`${d.tipo}:${d.id}`));
+        if (nuevos.length === 0) {
+            notify('Esos destinos ya estaban asignados.');
+            return false;
+        }
+        if (nuevos.length > MAX_DESTINOS_LOTE) {
+            notify(`Selecciona máximo ${MAX_DESTINOS_LOTE} destinos por lote.`, 'error');
+            return false;
+        }
+        const fecha = expiraEn ? new Date(`${expiraEn}T23:59:59`).toISOString() : null;
         try {
-            if (existente) {
-                await deleteDoc(doc(db, 'asignacionesRuta', existente.id));
-                notify('Destino removido');
-            } else {
-                const sede = destinoTipo === 'sede' ? sedes.find((s) => s.id === destinoId) : null;
-                await addDoc(collection(db, 'asignacionesRuta'), {
+            const batch = writeBatch(db);
+            nuevos.forEach(({ tipo, id, nombre }) => {
+                const sede = tipo === 'sede' ? sedes.find((s) => s.id === id) : null;
+                const ref = doc(collection(db, 'asignacionesRuta'));
+                batch.set(ref, {
                     rutaId: draft.id,
                     rutaNombre: draft.nombre || 'Ruta',
-                    destinoTipo,
-                    destinoId,
-                    destinoNombre: destinoNombre || '',
+                    destinoTipo: tipo,
+                    destinoId: id,
+                    destinoNombre: nombre || '',
                     destinoTeamId: sede?.teamId || '',
                     estado: 'activa',
+                    expiraEn: fecha,
                     asignadaPor: usuario?.uid || '',
                     asignadaEn: isoAhora()
                 });
-                notify('Destino asignado');
+            });
+            const destinosAudit = nuevos
+                .filter((d) => d.tipo !== 'global')
+                .map((d) => destinoAuditoria(d.tipo, d.id, d.nombre));
+            auditarRuta(batch, 'asignar-ruta', destinosAudit, {
+                global: nuevos.some((d) => d.tipo === 'global')
+            });
+            await batch.commit();
+            notify(`${nuevos.length} destino(s) asignado(s)`);
+            return true;
+        } catch (error) {
+            console.error('Error al asignar destinos:', error);
+            notify('No se pudieron asignar los destinos.', 'error');
+            return false;
+        }
+    };
+
+    const toggleDestino = async (destinoTipo, destinoId, destinoNombre) => {
+        if (!draft?.id) return notify('Guarda la ruta primero para asignar destinos.', 'error');
+        const existente = asignacionesRuta.find((a) => a.destinoTipo === destinoTipo && a.destinoId === destinoId);
+        if (!existente) {
+            await asignarDestinos([{ tipo: destinoTipo, id: destinoId, nombre: destinoNombre }]);
+            return;
+        }
+        try {
+            const batch = writeBatch(db);
+            batch.delete(doc(db, 'asignacionesRuta', existente.id));
+            auditarRuta(
+                batch,
+                'quitar-ruta',
+                existente.destinoTipo === 'global'
+                    ? []
+                    : [destinoAuditoria(existente.destinoTipo, existente.destinoId, existente.destinoNombre)],
+                { global: existente.destinoTipo === 'global' }
+            );
+            await batch.commit();
+            notify('Destino removido');
+        } catch (error) {
+            console.error('Error al quitar destino:', error);
+            notify('No se pudo quitar el destino.', 'error');
+        }
+    };
+
+    const toggleGlobal = async () => {
+        if (!draft?.id) return notify('Guarda la ruta primero para asignar destinos.', 'error');
+        const existente = asignacionesRuta.find((a) => a.destinoTipo === 'global');
+        try {
+            const batch = writeBatch(db);
+            if (existente) {
+                batch.delete(doc(db, 'asignacionesRuta', existente.id));
+                auditarRuta(batch, 'quitar-ruta', [], { global: true });
+                await batch.commit();
+                notify('La ruta ya no es global');
+            } else {
+                const ref = doc(collection(db, 'asignacionesRuta'));
+                batch.set(ref, {
+                    rutaId: draft.id,
+                    rutaNombre: draft.nombre || 'Ruta',
+                    destinoTipo: 'global',
+                    destinoId: 'global',
+                    destinoNombre: 'Todos los usuarios',
+                    destinoTeamId: '',
+                    estado: 'activa',
+                    expiraEn: null,
+                    asignadaPor: usuario?.uid || '',
+                    asignadaEn: isoAhora()
+                });
+                auditarRuta(batch, 'asignar-ruta', [], { global: true });
+                await batch.commit();
+                notify('Ruta liberada para todos los validados');
             }
         } catch (error) {
-            console.error('Error al asignar destino:', error);
-            notify('No se pudo actualizar el destino.', 'error');
+            console.error('Error al cambiar ruta global:', error);
+            notify('No se pudo actualizar el acceso global.', 'error');
         }
+    };
+
+    const cambiarEstadoAsignacion = async (asignacion) => {
+        if (!asignacion?.id) return;
+        const nuevoEstado = asignacion.estado === 'inactiva' ? 'activa' : 'inactiva';
+        try {
+            const batch = writeBatch(db);
+            batch.update(doc(db, 'asignacionesRuta', asignacion.id), {
+                estado: nuevoEstado,
+                actualizadaEn: isoAhora()
+            });
+            auditarRuta(
+                batch,
+                nuevoEstado === 'activa' ? 'reactivar-ruta' : 'pausar-ruta',
+                asignacion.destinoTipo === 'global'
+                    ? []
+                    : [destinoAuditoria(asignacion.destinoTipo, asignacion.destinoId, asignacion.destinoNombre)],
+                { global: asignacion.destinoTipo === 'global' }
+            );
+            await batch.commit();
+            notify(nuevoEstado === 'activa' ? 'Asignación reactivada' : 'Asignación pausada');
+        } catch (error) {
+            console.error('Error al cambiar estado de asignación:', error);
+            notify('No se pudo cambiar la asignación.', 'error');
+        }
+    };
+
+    const duplicarRuta = () => {
+        if (!draft) return;
+        const copia = {
+            ...clonar(draft),
+            id: '',
+            nombre: `${String(draft.nombre || 'Ruta').trim()} (copia)`,
+            estado: 'borrador',
+            creadaPor: usuario?.uid || '',
+            creadaEn: isoAhora(),
+            actualizadaEn: isoAhora(),
+            secciones: (draft.secciones || []).map((seccion) => ({
+                ...clonar(seccion),
+                id: nuevoId(),
+                lecciones: (seccion.lecciones || []).map((leccion) => ({
+                    ...clonar(leccion),
+                    id: nuevoId()
+                }))
+            }))
+        };
+        setDraft(copia);
+        setDraftBase(JSON.stringify(copia));
+        setTab('contenido');
+        notify('Copia creada. Guárdala para publicarla.');
     };
 
     const destinosDisponibles = useMemo(() => {
@@ -926,6 +1078,9 @@ const RutasAdminPage = ({ onBack, usuario }) => {
                                         <button type="button" onClick={() => guardarRuta()} disabled={guardando} style={s.softBtn}>
                                             <VaultIcon name={guardando ? 'clock' : 'checkCircle'} size={13} /> {guardando ? 'GUARDANDO...' : 'GUARDAR'}
                                         </button>
+                                        <button type="button" onClick={duplicarRuta} style={s.ghostBtn} title="Duplicar ruta">
+                                            <VaultIcon name="copy" size={13} /> {!esMovil && 'DUPLICAR'}
+                                        </button>
                                         <button type="button" onClick={eliminarRuta} style={s.dangerIconBtn} title="Eliminar ruta" aria-label="Eliminar ruta">
                                             <VaultIcon name="trash" size={13} />
                                         </button>
@@ -1011,6 +1166,9 @@ const RutasAdminPage = ({ onBack, usuario }) => {
                                             destinosDisponibles={destinosDisponibles}
                                             estaAsignado={estaAsignado}
                                             toggleDestino={toggleDestino}
+                                            onAsignarDestinos={asignarDestinos}
+                                            onToggleGlobal={toggleGlobal}
+                                            onCambiarEstado={cambiarEstadoAsignacion}
                                             guardarRuta={guardarRuta}
                                             guardando={guardando}
                                         />
@@ -1423,7 +1581,7 @@ const TabVideos = ({ videos, onNuevo, onEditar, onEliminar, onIndexarEnRuta, dra
 /* ------------------------------------------------------------------ */
 /* TAB DESTINOS                                                        */
 /* ------------------------------------------------------------------ */
-const TabDestinos = ({
+export const TabDestinos = ({
     draft,
     asignacionesRuta,
     globalAsignado,
@@ -1434,9 +1592,16 @@ const TabDestinos = ({
     destinosDisponibles,
     estaAsignado,
     toggleDestino,
+    onAsignarDestinos,
+    onToggleGlobal,
+    onCambiarEstado,
     guardarRuta,
     guardando
 }) => {
+    const [seleccion, setSeleccion] = useState(() => new Set());
+    const [expiraEn, setExpiraEn] = useState('');
+    const [aplicando, setAplicando] = useState(false);
+
     if (!draft.id) {
         return (
             <div style={s.tabStack}>
@@ -1451,19 +1616,73 @@ const TabDestinos = ({
         );
     }
 
+    const clave = (tipo, id) => `${tipo}:${id}`;
+    const estaSeleccionado = (tipo, id) => seleccion.has(clave(tipo, id));
+
+    const cambiarTab = (id) => {
+        setSeleccion(new Set());
+        setDestinoTab(id);
+    };
+
+    const alternarSeleccion = (tipo, id) => {
+        setSeleccion((prev) => {
+            const siguiente = new Set(prev);
+            const k = clave(tipo, id);
+            if (siguiente.has(k)) siguiente.delete(k);
+            else siguiente.add(k);
+            return siguiente;
+        });
+    };
+
+    const seleccionarVisibles = () => {
+        setSeleccion((prev) => {
+            const siguiente = new Set(prev);
+            destinosDisponibles.forEach((destino) => {
+                if (!estaAsignado(destinoTab, destino.id)) {
+                    siguiente.add(clave(destinoTab, destino.id));
+                }
+            });
+            return siguiente;
+        });
+    };
+
+    const aplicarSeleccion = async () => {
+        if (seleccion.size === 0 || aplicando) return;
+        const destinos = destinosDisponibles
+            .filter((destino) => seleccion.has(clave(destinoTab, destino.id)))
+            .map((destino) => ({ tipo: destinoTab, id: destino.id, nombre: destino.nombre }));
+        setAplicando(true);
+        try {
+            const ok = await onAsignarDestinos(destinos, expiraEn);
+            if (ok) {
+                setSeleccion(new Set());
+                setExpiraEn('');
+            }
+        } finally {
+            setAplicando(false);
+        }
+    };
+
+    const formatearVigencia = (valor) => {
+        if (!valor) return '';
+        const fecha = new Date(valor);
+        if (Number.isNaN(fecha.getTime())) return '';
+        return new Intl.DateTimeFormat('es-MX', { day: '2-digit', month: 'short' }).format(fecha);
+    };
+
     return (
         <div style={s.tabStack}>
             <div style={s.destinoHead}>
                 <div>
                     <h3 style={s.sectionTitle}><VaultIcon name="users" size={15} /> Liberar para</h3>
-                    <p style={s.helperText}>Selecciona uno o varios destinos. Cada cambio se guarda al instante.</p>
+                    <p style={s.helperText}>Selecciona varios destinos y asígnalos de una vez. Puedes pausarlos o ponerles vigencia.</p>
                 </div>
                 <span style={s.counterBadge}>{asignacionesRuta.length} {asignacionesRuta.length === 1 ? 'asignación' : 'asignaciones'}</span>
             </div>
 
             <button
                 type="button"
-                onClick={() => toggleDestino('global', '*', 'Todos los usuarios')}
+                onClick={onToggleGlobal}
                 style={globalAsignado ? s.globalCardActive : s.globalCard}
             >
                 <span style={globalAsignado ? s.globalIconActive : s.globalIcon}>
@@ -1483,7 +1702,7 @@ const TabDestinos = ({
                     <button
                         key={tipo.id}
                         type="button"
-                        onClick={() => setDestinoTab(tipo.id)}
+                        onClick={() => cambiarTab(tipo.id)}
                         style={destinoTab === tipo.id ? s.destinoTabActive : s.destinoTab}
                     >
                         <VaultIcon name={tipo.icono} size={12} /> {tipo.nombre}
@@ -1502,6 +1721,36 @@ const TabDestinos = ({
                 />
             </div>
 
+            <div style={s.assignRow}>
+                <button type="button" onClick={seleccionarVisibles} style={s.softBtn}>
+                    <VaultIcon name="checkCircle" size={12} /> SELECCIONAR VISIBLES
+                </button>
+                {seleccion.size > 0 && (
+                    <button type="button" onClick={() => setSeleccion(new Set())} style={s.softBtn}>
+                        LIMPIAR
+                    </button>
+                )}
+                <label style={s.dateLabel}>
+                    <span>Vigencia</span>
+                    <input
+                        type="date"
+                        value={expiraEn}
+                        onChange={(e) => setExpiraEn(e.target.value)}
+                        style={s.dateInput}
+                        aria-label="Fecha de expiración"
+                    />
+                </label>
+                <button
+                    type="button"
+                    onClick={aplicarSeleccion}
+                    disabled={seleccion.size === 0 || aplicando}
+                    style={seleccion.size === 0 || aplicando ? s.softBtnDisabled : s.goldBtn}
+                >
+                    <VaultIcon name={aplicando ? 'clock' : 'plus'} size={12} />
+                    {aplicando ? 'ASIGNANDO...' : `ASIGNAR (${seleccion.size})`}
+                </button>
+            </div>
+
             <div style={s.destinoList}>
                 {destinosDisponibles.length === 0 && (
                     <div style={s.listEmpty}>
@@ -1511,22 +1760,26 @@ const TabDestinos = ({
                 )}
                 {destinosDisponibles.map((destino) => {
                     const activo = estaAsignado(destinoTab, destino.id);
+                    const pendiente = estaSeleccionado(destinoTab, destino.id);
                     return (
                         <button
                             key={`${destinoTab}-${destino.id}`}
                             type="button"
-                            onClick={() => toggleDestino(destinoTab, destino.id, destino.nombre)}
-                            style={activo ? s.destinoItemActive : s.destinoItem}
+                            onClick={() => {
+                                if (activo) toggleDestino(destinoTab, destino.id, destino.nombre);
+                                else alternarSeleccion(destinoTab, destino.id);
+                            }}
+                            style={activo ? s.destinoItemActive : pendiente ? s.destinoItemPending : s.destinoItem}
                         >
-                            <span style={activo ? s.destinoAvatarActive : s.destinoAvatar}>
+                            <span style={activo || pendiente ? s.destinoAvatarActive : s.destinoAvatar}>
                                 <VaultIcon name={destinoTab === 'sede' ? 'dojo' : 'user'} size={13} />
                             </span>
                             <span style={s.destinoText}>
                                 <strong>{destino.nombre}</strong>
                                 {destino.meta && <span>{destino.meta}</span>}
                             </span>
-                            <span style={activo ? s.checkOn : s.checkOff}>
-                                <VaultIcon name={activo ? 'check' : 'plus'} size={12} />
+                            <span style={activo || pendiente ? s.checkOn : s.checkOff}>
+                                <VaultIcon name={activo ? 'check' : pendiente ? 'checkCircle' : 'plus'} size={12} />
                             </span>
                         </button>
                     );
@@ -1537,15 +1790,35 @@ const TabDestinos = ({
                 <div style={s.assignedList}>
                     <h4 style={s.assignedTitle}>ASIGNADOS</h4>
                     <div style={s.chipWrap}>
-                        {asignacionesRuta.map((asignacion) => (
-                            <span key={asignacion.id} style={s.assignedChip}>
-                                <VaultIcon name={asignacion.destinoTipo === 'global' ? 'globe' : asignacion.destinoTipo === 'sede' ? 'dojo' : 'user'} size={10} />
-                                {asignacion.destinoNombre || asignacion.destinoId}
-                                <button type="button" onClick={() => toggleDestino(asignacion.destinoTipo, asignacion.destinoId, asignacion.destinoNombre)} style={s.chipRemove} aria-label="Quitar destino">
-                                    <VaultIcon name="close" size={9} />
-                                </button>
-                            </span>
-                        ))}
+                        {asignacionesRuta.map((asignacion) => {
+                            const inactiva = asignacion.estado === 'inactiva';
+                            const vigencia = formatearVigencia(asignacion.expiraEn);
+                            return (
+                                <span
+                                    key={asignacion.id}
+                                    style={inactiva ? s.assignedChipOff : s.assignedChip}
+                                    title={inactiva ? 'Asignación pausada' : 'Asignación activa'}
+                                >
+                                    <VaultIcon name={asignacion.destinoTipo === 'global' ? 'globe' : asignacion.destinoTipo === 'sede' ? 'dojo' : 'user'} size={10} />
+                                    <span style={s.assignedName}>
+                                        {asignacion.destinoNombre || asignacion.destinoId}
+                                        {vigencia && <small style={s.assignedExpiry}>vence {vigencia}</small>}
+                                    </span>
+                                    <button
+                                        type="button"
+                                        onClick={() => onCambiarEstado(asignacion)}
+                                        style={s.chipAction}
+                                        aria-label={inactiva ? 'Reactivar asignación' : 'Pausar asignación'}
+                                        title={inactiva ? 'Reactivar' : 'Pausar'}
+                                    >
+                                        <VaultIcon name={inactiva ? 'play' : 'pause'} size={9} />
+                                    </button>
+                                    <button type="button" onClick={() => toggleDestino(asignacion.destinoTipo, asignacion.destinoId, asignacion.destinoNombre)} style={s.chipRemove} aria-label="Quitar destino">
+                                        <VaultIcon name="close" size={9} />
+                                    </button>
+                                </span>
+                            );
+                        })}
                     </div>
                 </div>
             )}
@@ -2003,6 +2276,11 @@ const s = {
         border: '1px solid rgba(212,175,55,0.28)', color: '#d4af37', borderRadius: '7px', padding: '7px 10px',
         fontSize: '0.54rem', fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap'
     },
+    softBtnDisabled: {
+        display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px', background: '#141414',
+        border: '1px solid #262626', color: '#555', borderRadius: '7px', padding: '7px 10px',
+        fontSize: '0.54rem', fontWeight: 800, cursor: 'not-allowed', whiteSpace: 'nowrap'
+    },
     layout: { display: 'grid', gap: '12px', alignItems: 'start' },
     sidebar: { background: '#0a0a0a', border: '1px solid #202020', borderRadius: '13px', padding: '10px', position: 'sticky', top: '12px' },
     sideTop: { display: 'flex', flexDirection: 'column', gap: '7px', marginBottom: '8px' },
@@ -2265,9 +2543,20 @@ const s = {
         color: '#000', borderRadius: '999px', padding: '5px 9px', fontSize: '0.5rem', fontWeight: 800, cursor: 'pointer'
     },
     destinoList: { display: 'flex', flexDirection: 'column', gap: '4px', maxHeight: '360px', overflowY: 'auto' },
+    assignRow: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' },
+    dateLabel: { display: 'inline-flex', alignItems: 'center', gap: '5px', color: '#888', fontSize: '0.52rem', fontWeight: 700 },
+    dateInput: {
+        background: '#0a0a0a', border: '1px solid #262626', color: '#ddd', borderRadius: '6px',
+        padding: '6px', fontSize: '0.58rem', outline: 'none'
+    },
     destinoItem: {
         display: 'flex', alignItems: 'center', gap: '8px', width: '100%', textAlign: 'left', background: '#080808',
         border: '1px solid #1e1e1e', borderRadius: '7px', padding: '7px', cursor: 'pointer', color: '#fff'
+    },
+    destinoItemPending: {
+        display: 'flex', alignItems: 'center', gap: '8px', width: '100%', textAlign: 'left',
+        background: 'rgba(212,175,55,0.03)', border: '1px dashed rgba(212,175,55,0.45)', borderRadius: '7px',
+        padding: '7px', cursor: 'pointer', color: '#fff'
     },
     destinoItemActive: {
         display: 'flex', alignItems: 'center', gap: '8px', width: '100%', textAlign: 'left',
@@ -2288,6 +2577,16 @@ const s = {
     assignedChip: {
         display: 'inline-flex', alignItems: 'center', gap: '4px', background: 'rgba(76,175,80,0.07)',
         border: '1px solid rgba(76,175,80,0.3)', color: '#89d18c', borderRadius: '999px', padding: '3px 7px', fontSize: '0.5rem'
+    },
+    assignedChipOff: {
+        display: 'inline-flex', alignItems: 'center', gap: '4px', background: 'rgba(255,255,255,0.03)',
+        border: '1px dashed #333', color: '#777', borderRadius: '999px', padding: '3px 7px', fontSize: '0.5rem'
+    },
+    assignedName: { display: 'inline-flex', alignItems: 'center', gap: '4px' },
+    assignedExpiry: { color: '#777', fontSize: '0.46rem', fontWeight: 600 },
+    chipAction: {
+        display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '15px', height: '15px',
+        background: 'transparent', border: 'none', color: 'inherit', cursor: 'pointer', padding: 0, opacity: 0.8
     },
 
     summaryGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))', gap: '7px' },

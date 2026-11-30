@@ -22,7 +22,8 @@ import {
   where,
   getDocs,
   updateDoc,
-  onSnapshot
+  onSnapshot,
+  Timestamp
 } from 'firebase/firestore';
 
 // 4. Tus otros archivos (Componentes y Páginas)
@@ -45,6 +46,11 @@ import { getAdjacentVideo } from './utils/videoHelpers';
 import { obtenerTecnica, registrarCursosDinamicos } from './data/vaultIndex';
 import { tieneAccesoVideo, tieneAccesoVideoDinamico, pedirAcceso, setAccesoDinamico, setCursosAcademia, setCursosSede } from './utils/accesoVault';
 import { adyacenteEnRuta, construirAccesoRutas, mapaVideos, rutasParaUsuario } from './utils/rutasAprendizaje';
+import {
+  aplicarCompletada,
+  crearProgresoInicial,
+  idProgresoRuta
+} from './utils/progresoRutas';
 import { useI18n } from './i18n/context';
 import { mensajeContenidoBloqueado, mensajeVideoBloqueado } from './i18n/translate';
 
@@ -177,6 +183,7 @@ export default function App() {
   const [videoActual, setVideoActual] = useState(() => leerGuardadoLocal('lafortuna_last_video', null));
   const [academiaIdInput, setAcademiaIdInput] = useState('');
   const [rutasData, setRutasData] = useState({ rutas: [], videos: [], asignaciones: [] });
+  const [progresoRutas, setProgresoRutas] = useState({});
   const [vaultVersion, setVaultVersion] = useState(0);
 
   // --- 2. EFECTO DE AUTENTICACIÓN (VERSIÓN BLINDADA) ---
@@ -302,6 +309,7 @@ export default function App() {
   React.useEffect(() => {
     if (!usuario?.uid || !usuario?.validado) {
       setRutasData({ rutas: [], videos: [], asignaciones: [] });
+      setProgresoRutas({});
       registrarCursosDinamicos([]);
       return undefined;
     }
@@ -322,6 +330,18 @@ export default function App() {
       onSnapshot(collection(db, 'rutas'), manejar('rutas'), silencioso),
       onSnapshot(collection(db, 'videos'), manejar('videos'), silencioso),
       onSnapshot(collection(db, 'asignacionesRuta'), manejar('asignaciones'), silencioso),
+      onSnapshot(
+        query(collection(db, 'progresoRutas'), where('usuarioUid', '==', usuario.uid)),
+        (snap) => {
+          const mapa = {};
+          snap.docs.forEach((documento) => {
+            const data = documento.data();
+            if (data?.rutaId) mapa[data.rutaId] = { id: documento.id, ...data };
+          });
+          setProgresoRutas(mapa);
+        },
+        silencioso
+      ),
       onSnapshot(
         collection(db, 'cursosVault'),
         (snap) => {
@@ -546,6 +566,92 @@ export default function App() {
     () => rutasParaUsuario(usuario, rutasData.rutas, rutasData.asignaciones),
     [usuario, rutasData]
   );
+
+  const guardarProgreso = async (ruta, data, { reemplazar = false } = {}) => {
+    if (!usuario?.uid || !ruta?.id) return;
+    const { id: _id, ...resto } = data || {};
+    const ref = doc(db, 'progresoRutas', idProgresoRuta(usuario.uid, ruta.id));
+    const payload = { ...resto, usuarioUid: usuario.uid, rutaId: ruta.id };
+    if (reemplazar) await setDoc(ref, payload);
+    else await setDoc(ref, payload, { merge: true });
+  };
+
+  const iniciarRuta = async (ruta) => {
+    if (!usuario?.uid || !ruta?.id || progresoRutas[ruta.id]) return;
+    try {
+      const inicial = crearProgresoInicial({
+        usuario,
+        ruta,
+        vistos,
+        videosPorId,
+        ahora: Timestamp.now()
+      });
+      const { ultimaLeccionId: _ultima, ...sinUltima } = inicial;
+      await guardarProgreso(ruta, sinUltima);
+    } catch (error) {
+      console.warn('No se pudo iniciar el progreso de la ruta:', error?.code || error);
+    }
+  };
+
+  const abrirLeccionRuta = async (ruta, leccion) => {
+    const leccionId = leccion?.id || leccion?.ref;
+    if (!usuario?.uid || !ruta?.id || !leccionId) return;
+    try {
+      const actual = progresoRutas[ruta.id];
+      if (!actual) {
+        const inicial = crearProgresoInicial({
+          usuario,
+          ruta,
+          vistos,
+          videosPorId,
+          ahora: Timestamp.now()
+        });
+        await guardarProgreso(ruta, {
+          ...inicial,
+          ultimaLeccionId: leccionId,
+          actualizadaEn: Timestamp.now()
+        });
+        return;
+      }
+      if (actual.ultimaLeccionId === leccionId) return;
+      await guardarProgreso(ruta, {
+        ultimaLeccionId: leccionId,
+        actualizadaEn: Timestamp.now()
+      });
+    } catch (error) {
+      console.warn('No se pudo guardar la lección actual:', error?.code || error);
+    }
+  };
+
+  const completarLeccionRuta = async (ruta, leccion, completar = true) => {
+    const leccionId = leccion?.id || leccion?.ref;
+    if (!usuario?.uid || !ruta?.id || !leccionId) return;
+    try {
+      const actual = progresoRutas[ruta.id] || crearProgresoInicial({
+        usuario,
+        ruta,
+        vistos,
+        videosPorId,
+        ahora: Timestamp.now()
+      });
+      const estado = aplicarCompletada({
+        ruta,
+        doc: actual,
+        leccionId,
+        completar,
+        videosPorId,
+        ahora: Timestamp.now()
+      });
+      await guardarProgreso(ruta, {
+        ...actual,
+        ...estado,
+        iniciadaEn: actual.iniciadaEn || Timestamp.now()
+      }, { reemplazar: true });
+    } catch (error) {
+      console.warn('No se pudo guardar tu progreso:', error?.code || error);
+      notify('No se pudo guardar tu progreso. Intenta de nuevo.', 'error');
+    }
+  };
 
   React.useEffect(() => {
     setAccesoDinamico(accesoRutas);
@@ -788,6 +894,10 @@ export default function App() {
             rutas={rutasData.rutas}
             videos={rutasData.videos}
             asignaciones={rutasData.asignaciones}
+            progresoRutas={progresoRutas}
+            onIniciarRuta={iniciarRuta}
+            onAbrirLeccionRuta={abrirLeccionRuta}
+            onCompletarLeccionRuta={completarLeccionRuta}
             onSelectVideo={handleSelectVideo}
             onOpenBuilder={() => navegar('rutas_admin')}
             onOpenMapa={() => navegar('mapa')}
