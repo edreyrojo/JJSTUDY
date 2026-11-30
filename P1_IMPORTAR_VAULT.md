@@ -30,6 +30,9 @@ registros a medias.
    - Nombre detectado (editable).
    - Duración detectada.
    - Volumen/carpeta.
+   - **Ejes y etiquetas:** los valores usados en los cursos más recientes
+     aparecen primero, bajo el grupo **RECIENTES**, para agregarlos con un
+     clic sin volver a escribirlos.
 4. Completa:
    - **Título del curso**.
    - **Autor / academia**.
