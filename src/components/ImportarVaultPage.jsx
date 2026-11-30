@@ -77,18 +77,28 @@ const VideoThumb = ({ video }) => {
   );
 };
 
-const MultiSelect = ({ label, value, onChange, options, placeholder }) => {
+const MultiSelect = ({ label, value, onChange, options, recientes = [], placeholder }) => {
   const [texto, setTexto] = useState('');
   const [abierto, setAbierto] = useState(false);
   const termino = normalizar(texto);
   const yaSeleccionado = (opcion) => value.some((item) => normalizar(item) === normalizar(opcion));
-  const disponibles = options
+  const recientesNormalizados = [...new Set(recientes.map(normalizarOpcion))];
+  const base = [...new Set([...recientesNormalizados, ...options.map(normalizarOpcion)])];
+  const coincidencias = base
     .filter((opcion) => !yaSeleccionado(opcion))
-    .filter((opcion) => !termino || normalizar(opcion).includes(termino))
-    .slice(0, 14);
+    .filter((opcion) => !termino || normalizar(opcion).includes(termino));
+  const ordenadas = [...coincidencias].sort((a, b) => {
+    const ia = recientesNormalizados.indexOf(a);
+    const ib = recientesNormalizados.indexOf(b);
+    const ra = ia === -1 ? 999 : ia;
+    const rb = ib === -1 ? 999 : ib;
+    return ra - rb || a.localeCompare(b, 'es');
+  });
+  const visibles = ordenadas.slice(0, 14);
+  const mostrarGrupos = !texto.trim() && recientesNormalizados.some((opcion) => visibles.includes(opcion));
   const puedeCrear = Boolean(texto.trim())
     && !yaSeleccionado(texto)
-    && !options.some((opcion) => normalizar(opcion) === termino);
+    && !base.some((opcion) => normalizar(opcion) === termino);
 
   const agregar = (valor) => {
     const opcion = normalizarOpcion(valor);
@@ -145,7 +155,7 @@ const MultiSelect = ({ label, value, onChange, options, placeholder }) => {
           aria-expanded={abierto}
           aria-autocomplete="list"
         />
-        {abierto && (disponibles.length > 0 || puedeCrear) && (
+        {abierto && (visibles.length > 0 || puedeCrear) && (
           <div style={s.multiList} role="listbox">
             {puedeCrear && (
               <button
@@ -157,17 +167,28 @@ const MultiSelect = ({ label, value, onChange, options, placeholder }) => {
                 Agregar «{normalizarOpcion(texto)}»
               </button>
             )}
-            {disponibles.map((opcion) => (
-              <button
-                key={opcion}
-                type="button"
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => agregar(opcion)}
-                style={s.multiOption}
-              >
-                {opcion}
-              </button>
-            ))}
+            {visibles.map((opcion, index) => {
+              const esReciente = recientesNormalizados.includes(opcion);
+              const anteriorReciente = index > 0 && recientesNormalizados.includes(visibles[index - 1]);
+              return (
+                <React.Fragment key={opcion}>
+                  {mostrarGrupos && esReciente && index === 0 && (
+                    <div style={s.multiGroupLabel}>RECIENTES</div>
+                  )}
+                  {mostrarGrupos && !esReciente && anteriorReciente && (
+                    <div style={s.multiGroupLabel}>TODOS</div>
+                  )}
+                  <button
+                    type="button"
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => agregar(opcion)}
+                    style={s.multiOption}
+                  >
+                    {opcion}
+                  </button>
+                </React.Fragment>
+              );
+            })}
           </div>
         )}
       </div>
@@ -202,6 +223,27 @@ const formatearFechaCurso = (curso) => {
   const fecha = new Date(valor || '');
   if (Number.isNaN(fecha.getTime())) return 'Sin fecha';
   return fecha.toLocaleDateString('es-MX', { day: '2-digit', month: 'short', year: 'numeric' });
+};
+
+// Devuelve los valores usados por los cursos más recientes (para ponerlos
+// primero en los selectores de ejes y etiquetas).
+const valoresRecientesDeCursos = (cursos = [], campo = 'ejes', limite = 8) => {
+  const ordenados = [...cursos].sort(
+    (a, b) => fechaDeCurso(b, 'actualizadoEn') - fechaDeCurso(a, 'actualizadoEn')
+  );
+  const vistos = new Set();
+  const salida = [];
+  for (const curso of ordenados) {
+    const lista = Array.isArray(curso?.[campo]) ? curso[campo] : [];
+    for (const valor of lista) {
+      const opcion = normalizarOpcion(valor);
+      if (!opcion || vistos.has(opcion)) continue;
+      vistos.add(opcion);
+      salida.push(opcion);
+      if (salida.length >= limite) return salida;
+    }
+  }
+  return salida;
 };
 
 // Distancia de edición simple para detectar errores como Josef/Jozef.
@@ -300,6 +342,15 @@ const ImportarVaultPage = () => {
     ].map(normalizarOpcion).filter(Boolean);
     return [...new Set(valores)].sort((a, b) => a.localeCompare(b, 'es'));
   }, [cursos]);
+
+  const recientesEjes = useMemo(
+    () => valoresRecientesDeCursos(cursos, 'ejes'),
+    [cursos]
+  );
+  const recientesEtiquetas = useMemo(
+    () => valoresRecientesDeCursos(cursos, 'tags'),
+    [cursos]
+  );
 
   const totalVideosImportados = useMemo(
     () => cursos.reduce((total, curso) => total + totalVideosDeCurso(curso), 0),
@@ -785,6 +836,7 @@ const ImportarVaultPage = () => {
                   value={ejes}
                   onChange={setEjes}
                   options={ejesDisponibles}
+                  recientes={recientesEjes}
                   placeholder="NO GI, ESCAPES..."
                 />
                 <MultiSelect
@@ -792,6 +844,7 @@ const ImportarVaultPage = () => {
                   value={etiquetas}
                   onChange={setEtiquetas}
                   options={etiquetasDisponibles}
+                  recientes={recientesEtiquetas}
                   placeholder="SEMINARIO, DEFENSA PERSONAL..."
                 />
               </div>
@@ -1011,6 +1064,7 @@ const ImportarVaultPage = () => {
                   value={editDraft.ejes}
                   onChange={(valor) => actualizarEdit('ejes', valor)}
                   options={ejesDisponibles}
+                  recientes={recientesEjes}
                   placeholder="NO GI, ESCAPES..."
                 />
                 <MultiSelect
@@ -1018,6 +1072,7 @@ const ImportarVaultPage = () => {
                   value={editDraft.etiquetas}
                   onChange={(valor) => actualizarEdit('etiquetas', valor)}
                   options={etiquetasDisponibles}
+                  recientes={recientesEtiquetas}
                   placeholder="SEMINARIO, DEFENSA PERSONAL..."
                 />
                 <label style={s.checkField}>
@@ -1122,6 +1177,7 @@ const s = {
   chipX: { background: 'transparent', border: 'none', color: '#d4af37', cursor: 'pointer', fontSize: '0.7rem', lineHeight: 1, padding: 0 },
   multiList: { position: 'absolute', top: 'calc(100% + 3px)', left: 0, right: 0, zIndex: 80, background: '#0b0b0b', border: '1px solid #333', borderRadius: '6px', maxHeight: '180px', overflowY: 'auto', boxShadow: '0 8px 20px rgba(0,0,0,0.6)' },
   multiOption: { display: 'block', width: '100%', textAlign: 'left', background: 'transparent', border: 'none', borderBottom: '1px solid #161616', color: '#ddd', padding: '7px 8px', fontSize: '0.66rem', cursor: 'pointer' },
+  multiGroupLabel: { padding: '5px 8px 3px', color: '#666', fontSize: '0.5rem', fontWeight: 800, letterSpacing: '0.6px' },
   empty: { textAlign: 'center', padding: '38px 16px', color: '#777', border: '1px dashed #242424', borderRadius: '10px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '7px', fontSize: '0.7rem' },
   volume: { border: '1px solid #1e1e1e', borderRadius: '8px', padding: '8px', marginBottom: '8px', background: '#070707' },
   volumeHead: { display: 'flex', justifyContent: 'space-between', gap: '8px', color: '#d4af37', fontSize: '0.67rem', marginBottom: '6px' },
