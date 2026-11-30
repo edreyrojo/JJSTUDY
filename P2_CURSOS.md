@@ -101,7 +101,8 @@ de `academias`, `sedes` o `cursosVault`. Si el cambio no aparece de inmediato:
 
 ## 8. Pendientes sugeridos
 
-- Vista de detalle por curso con la matriz completa academia/sede/alumno.
-- Exportar el estado de accesos a CSV.
-- Filtro por autor y por eje en la propia pestaña.
 - Registro de auditoría (`quién` liberó `qué` y `cuándo`).
+- Historial de cambios por curso y destino.
+
+La ficha de detalle por curso, los filtros por autor/eje y la exportación CSV ya
+están en **`P3_ACCESOS.md`**.

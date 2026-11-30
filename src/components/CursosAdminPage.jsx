@@ -5,6 +5,7 @@ import Swal from 'sweetalert2';
 import VaultIcon from './VaultIcon';
 import { CURSOS } from '../data/vaultIndex';
 import { useDialogA11y } from '../hooks/useDialogA11y';
+import CursoDetalleModal from './CursoDetalleModal';
 
 const PAGE_SIZE = 30;
 const hoyIso = () => new Date().toISOString();
@@ -33,14 +34,33 @@ const CursosAdminPage = ({ academias = [], sedes = [], usuarios = [], vaultVersi
   const [busqueda, setBusqueda] = useState('');
   const [origen, setOrigen] = useState('todos');
   const [accesoFiltro, setAccesoFiltro] = useState('todos');
+  const [autorFiltro, setAutorFiltro] = useState('todos');
+  const [ejeFiltro, setEjeFiltro] = useState('todos');
   const [pagina, setPagina] = useState(0);
   const [seleccion, setSeleccion] = useState(() => new Set());
+  const [detalleId, setDetalleId] = useState(null);
   const [modal, setModal] = useState(null);
   const [destinos, setDestinos] = useState(() => new Set());
   const modalRef = useDialogA11y(Boolean(modal), () => {
     setModal(null);
     setDestinos(new Set());
   });
+
+  const autores = useMemo(() => {
+    const set = new Set();
+    cursos.forEach((curso) => set.add(curso.autor || 'Sin autor'));
+    return [...set].sort((a, b) => a.localeCompare(b, 'es'));
+  }, [cursos]);
+
+  const ejesDisponibles = useMemo(() => {
+    const set = new Set();
+    cursos.forEach((curso) => {
+      (Array.isArray(curso.ejes) ? curso.ejes : []).forEach((eje) => {
+        if (eje) set.add(eje);
+      });
+    });
+    return [...set].sort((a, b) => a.localeCompare(b, 'es'));
+  }, [cursos]);
 
   const academiasPorId = useMemo(
     () => new Map(academias.map((academia) => [academia.id, academia])),
@@ -73,6 +93,9 @@ const CursosAdminPage = ({ academias = [], sedes = [], usuarios = [], vaultVersi
     return filas.filter(({ curso, acaIds, sedeIds, alumnos, global }) => {
       if (origen === 'importados' && !curso.dinamico) return false;
       if (origen === 'estaticos' && curso.dinamico) return false;
+      if (autorFiltro !== 'todos' && (curso.autor || 'Sin autor') !== autorFiltro) return false;
+      if (ejeFiltro !== 'todos'
+        && !(Array.isArray(curso.ejes) && curso.ejes.includes(ejeFiltro))) return false;
       if (accesoFiltro === 'global' && !global) return false;
       if (accesoFiltro === 'academia' && acaIds.length === 0) return false;
       if (accesoFiltro === 'sede' && sedeIds.length === 0) return false;
@@ -88,7 +111,7 @@ const CursosAdminPage = ({ academias = [], sedes = [], usuarios = [], vaultVersi
       ].filter(Boolean).join(' ');
       return campos.toLowerCase().includes(texto);
     });
-  }, [filas, busqueda, origen, accesoFiltro]);
+  }, [filas, busqueda, origen, accesoFiltro, autorFiltro, ejeFiltro]);
 
   const totalPaginas = Math.max(1, Math.ceil(filtradas.length / PAGE_SIZE));
   const paginaActual = Math.min(pagina, totalPaginas - 1);
@@ -105,6 +128,55 @@ const CursosAdminPage = ({ academias = [], sedes = [], usuarios = [], vaultVersi
   const cambiarAccesoFiltro = (valor) => {
     setAccesoFiltro(valor);
     setPagina(0);
+  };
+  const cambiarAutor = (valor) => {
+    setAutorFiltro(valor);
+    setPagina(0);
+  };
+  const cambiarEje = (valor) => {
+    setEjeFiltro(valor);
+    setPagina(0);
+  };
+
+  const exportarCsv = () => {
+    if (filtradas.length === 0) {
+      notificar('No hay cursos que exportar con estos filtros.', 'warning');
+      return;
+    }
+    const celda = (valor) => {
+      let texto = String(valor ?? '');
+      if (/^[=+\-@]/.test(texto)) texto = `'${texto}`;
+      return `"${texto.replace(/"/g, '""')}"`;
+    };
+    const lineas = [[
+      'ID', 'Título', 'Autor', 'Origen', 'Videos', 'Acceso',
+      'Academias', 'Sedes', 'Alumnos', 'Estado'
+    ]];
+    filtradas.forEach(({ curso, acaIds, sedeIds, alumnos, global }) => {
+      lineas.push([
+        curso.id,
+        curso.titulo,
+        curso.autor || '',
+        curso.dinamico ? 'Importado' : 'Estático',
+        curso.total || 0,
+        global ? 'Todos' : 'Academia/Sede/Alumno',
+        acaIds.map((id) => nombreAcademia(academiasPorId.get(id))).join(' | '),
+        sedeIds.map((id) => nombreSede(sedesPorId.get(id))).join(' | '),
+        alumnos,
+        global ? 'Global' : (acaIds.length > 0 || sedeIds.length > 0 || alumnos > 0 ? 'Liberado' : 'Sin liberar')
+      ]);
+    });
+    const csv = `\uFEFF${lineas.map((linea) => linea.map(celda).join(';')).join('\r\n')}`;
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const enlace = document.createElement('a');
+    enlace.href = url;
+    enlace.download = `cursos-accesos-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(enlace);
+    enlace.click();
+    enlace.remove();
+    URL.revokeObjectURL(url);
+    notificar(`Exportados ${filtradas.length} curso(s)`);
   };
 
   const stats = useMemo(() => {
@@ -137,6 +209,9 @@ const CursosAdminPage = ({ academias = [], sedes = [], usuarios = [], vaultVersi
   const globalesSeleccionados = modal
     ? modal.ids.filter((id) => globalesPorId.has(id)).length
     : 0;
+  const cursoDetalle = detalleId
+    ? cursos.find((curso) => String(curso.id) === String(detalleId)) || null
+    : null;
   const soloImportados = filasSeleccionadas.length > 0
     && filasSeleccionadas.every((fila) => fila.curso.dinamico);
 
@@ -308,6 +383,26 @@ const CursosAdminPage = ({ academias = [], sedes = [], usuarios = [], vaultVersi
           <option value="alumnos">Liberados por alumno</option>
           <option value="sin-liberar">Sin liberar</option>
         </select>
+        <select value={autorFiltro} onChange={(event) => cambiarAutor(event.target.value)} style={c.select} aria-label="Autor">
+          <option value="todos">Todos los autores</option>
+          {autores.map((autor) => (
+            <option key={autor} value={autor}>{autor}</option>
+          ))}
+        </select>
+        <select value={ejeFiltro} onChange={(event) => cambiarEje(event.target.value)} style={c.select} aria-label="Eje">
+          <option value="todos">Todos los ejes</option>
+          {ejesDisponibles.map((eje) => (
+            <option key={eje} value={eje}>{eje}</option>
+          ))}
+        </select>
+        <button
+          type="button"
+          onClick={exportarCsv}
+          style={c.btnGhost}
+          title="Exportar los cursos filtrados a CSV"
+        >
+          <VaultIcon name="download" size={12} /> CSV
+        </button>
       </div>
 
       <div style={c.selectionBar}>
@@ -353,7 +448,14 @@ const CursosAdminPage = ({ academias = [], sedes = [], usuarios = [], vaultVersi
               />
               <div style={c.rowMain}>
                 <div style={c.titleRow}>
-                  <strong style={c.courseTitle}>{curso.titulo}</strong>
+                  <button
+                    type="button"
+                    onClick={() => setDetalleId(curso.id)}
+                    style={c.titleBtn}
+                    title="Ver detalle de accesos"
+                  >
+                    {curso.titulo}
+                  </button>
                   <span style={curso.dinamico ? c.kindImportado : c.kindEstatico}>
                     {curso.dinamico ? 'IMPORTADO' : 'ESTÁTICO'}
                   </span>
@@ -374,11 +476,11 @@ const CursosAdminPage = ({ academias = [], sedes = [], usuarios = [], vaultVersi
               </div>
               <button
                 type="button"
-                onClick={() => abrirAcceso([curso.id], 'liberar')}
+                onClick={() => setDetalleId(curso.id)}
                 style={c.accessBtn}
-                title="Gestionar acceso"
+                title="Ver detalle de accesos"
               >
-                <VaultIcon name="access" size={13} /> ACCESO
+                <VaultIcon name="eye" size={13} /> DETALLE
               </button>
             </div>
           );
@@ -504,6 +606,17 @@ const CursosAdminPage = ({ academias = [], sedes = [], usuarios = [], vaultVersi
           </div>
         </div>
       )}
+
+      {cursoDetalle && (
+        <CursoDetalleModal
+          curso={cursoDetalle}
+          academias={academias}
+          sedes={sedes}
+          usuarios={usuarios}
+          onClose={() => setDetalleId(null)}
+          onCursoActualizado={(texto) => notificar(texto)}
+        />
+      )}
     </div>
   );
 };
@@ -530,7 +643,7 @@ const c = {
   check: { marginTop: '3px', accentColor: '#d4af37', flexShrink: 0 },
   rowMain: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '3px' },
   titleRow: { display: 'flex', alignItems: 'center', gap: '7px', flexWrap: 'wrap' },
-  courseTitle: { color: '#fff', fontSize: '0.85rem', lineHeight: 1.25 },
+  titleBtn: { background: 'transparent', border: 'none', padding: 0, color: '#fff', fontSize: '0.85rem', fontWeight: 700, lineHeight: 1.25, textAlign: 'left', cursor: 'pointer', overflowWrap: 'anywhere' },
   kindImportado: { color: '#5fe8ff', border: '1px solid rgba(95,232,255,0.35)', borderRadius: '4px', padding: '1px 5px', fontSize: '0.52rem', fontWeight: 800 },
   kindEstatico: { color: '#8a8a8a', border: '1px solid #333', borderRadius: '4px', padding: '1px 5px', fontSize: '0.52rem', fontWeight: 800 },
   meta: { color: '#777', fontSize: '0.66rem', lineHeight: 1.35 },
