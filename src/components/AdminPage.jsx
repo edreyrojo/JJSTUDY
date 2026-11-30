@@ -5,6 +5,7 @@ import Swal from 'sweetalert2';
 import { CURSOS } from '../data/vaultIndex';
 import VaultIcon from './VaultIcon';
 import AcademiasAdminPage from './AcademiasAdminPage';
+import CursosAdminPage from './CursosAdminPage';
 import MarcasVideoAdminPage from './MarcasVideoAdminPage';
 import ImportarVaultPage from './ImportarVaultPage';
 import { sincronizarCodigosAcceso } from '../utils/teamsService';
@@ -410,6 +411,7 @@ const AdminPage = ({ onBack, vaultVersion = 0 }) => {
     const tabs = [
         { id: 'usuarios', label: 'USUARIOS', icon: 'user', badge: usuariosPendientes },
         { id: 'estructuras', label: 'ESTRUCTURAS', icon: 'building', badge: 0 },
+        { id: 'cursos', label: 'CURSOS', icon: 'layers', badge: 0 },
         { id: 'vault', label: 'IMPORTAR', icon: 'bookOpen', badge: 0 },
         { id: 'marcas', label: 'MARCAS', icon: 'clock', badge: 0 },
         { id: 'anuncios', label: 'ANUNCIOS', icon: 'megaphone', badge: anuncios.length },
@@ -589,7 +591,19 @@ const AdminPage = ({ onBack, vaultVersion = 0 }) => {
                             </div>
                         )}
 
-                        {/* IMPORTAR INSTRUCCIONALES */}
+                        {/* CURSOS: catálogo completo y accesos */}
+          {tabActiva === 'cursos' && (
+              <div style={s.viewSection}>
+                  <CursosAdminPage
+                      academias={academias}
+                      sedes={sedes}
+                      usuarios={usuarios}
+                      vaultVersion={vaultVersion}
+                  />
+              </div>
+          )}
+
+          {/* IMPORTAR INSTRUCCIONALES */}
                         {tabActiva === 'vault' && (
                             <div style={s.viewSection}>
                                 <ImportarVaultPage />
