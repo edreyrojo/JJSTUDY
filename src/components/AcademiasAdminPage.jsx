@@ -70,7 +70,7 @@ const Campo = ({ label, children, hint, full = false }) => (
   </label>
 );
 
-const AcademiasAdminPage = ({ academias = [], sedes = [], usuarios = [] }) => {
+const AcademiasAdminPage = ({ academias = [], sedes = [], usuarios = [], vaultVersion = 0 }) => {
   const [rutas, setRutas] = useState([]);
   const [asignaciones, setAsignaciones] = useState([]);
   const [alumnos, setAlumnos] = useState([]);
@@ -89,6 +89,7 @@ const AcademiasAdminPage = ({ academias = [], sedes = [], usuarios = [] }) => {
   const [formStaff, setFormStaff] = useState({ uid: '', rol: 'instructor', sedeId: '' });
   const [formAjustes, setFormAjustes] = useState({ nombre: '', ciudad: '', ownerUid: '', logoBase64: '' });
   const [busquedaCurso, setBusquedaCurso] = useState('');
+  const [filtroCursos, setFiltroCursos] = useState('todos');
   const [contenidoDestino, setContenidoDestino] = useState('');
 
   const dialogRef = useDialogA11y(Boolean(modal), () => {
@@ -223,12 +224,41 @@ const AcademiasAdminPage = ({ academias = [], sedes = [], usuarios = [] }) => {
     setContenidoDestino('');
   }, [academia?.id]);
 
-  // Sin useMemo: CURSOS puede crecer cuando se importan cursos desde Firestore.
-  const busquedaCursos = (() => {
+  // Catálogo completo (38 estáticos + cursosVault). El snapshot se toma cuando
+  // App termina de registrar los cursos importados (vaultVersion).
+  const cursos = useMemo(() => {
+    // vaultVersion invalida el snapshot cuando llegan cursos importados.
+    void vaultVersion;
+    return [...CURSOS];
+  }, [vaultVersion]);
+
+  const cursosVisibles = useMemo(() => {
     const texto = busquedaCurso.trim().toLowerCase();
-    if (!texto) return CURSOS;
-    return CURSOS.filter((curso) => `${curso.titulo} ${curso.autor}`.toLowerCase().includes(texto));
-  })();
+    return cursos.filter((curso) => {
+      const coincideTexto = !texto
+        || `${curso.titulo} ${curso.autor}`.toLowerCase().includes(texto);
+      if (!coincideTexto) return false;
+      const enScope = cursosScope.has(curso.id);
+      if (filtroCursos === 'importados') return Boolean(curso.dinamico);
+      if (filtroCursos === 'liberados') return enScope || curso.acceso === 'todos';
+      if (filtroCursos === 'sin-liberar') return !enScope && curso.acceso !== 'todos';
+      return true;
+    });
+  }, [busquedaCurso, filtroCursos, cursosScope, cursos]);
+
+  const totalCursos = cursos.length;
+  const importadosCursos = useMemo(
+    () => cursos.filter((curso) => curso.dinamico).length,
+    [cursos]
+  );
+  const liberadosCursos = useMemo(
+    () => cursos.filter((curso) => cursosScope.has(curso.id) || curso.acceso === 'todos').length,
+    [cursosScope, cursos]
+  );
+  const sinLiberarCursos = useMemo(
+    () => cursos.filter((curso) => !cursosScope.has(curso.id) && curso.acceso !== 'todos').length,
+    [cursosScope, cursos]
+  );
 
   const salud = useMemo(() => {
     const sinTeam = academias.filter((aca) => !limpiar(aca.teamId)).length;
@@ -515,6 +545,40 @@ const AcademiasAdminPage = ({ academias = [], sedes = [], usuarios = [] }) => {
         cursos_liberados: [...actuales],
         ultimaActualizacion: hoyIso()
       });
+    } catch (error) {
+      notify(`No se pudo actualizar el acceso: ${error.message}`, 'error');
+    }
+  };
+
+  // Acción en bloque para los cursos que cumplen el filtro actual.
+  const aplicarVisibles = async (activar) => {
+    if (!academia || cursosVisibles.length === 0) return;
+    const destino = sedeContenido
+      ? (sedeContenido.nombreSede || sedeContenido.nombre || 'la sede')
+      : nombreAcademia(academia);
+    const res = await confirmar(
+      activar ? '¿Liberar cursos visibles?' : '¿Quitar cursos visibles?',
+      `${activar ? 'Dar' : 'Quitar'} acceso a ${cursosVisibles.length} curso(s) en ${destino}.`
+    );
+    if (!res.isConfirmed) return;
+    const actuales = new Set(
+      sedeContenido
+        ? (sedeContenido.cursos_liberados || [])
+        : (academia.cursos_liberados || [])
+    );
+    cursosVisibles.forEach((curso) => {
+      if (activar) actuales.add(curso.id);
+      else actuales.delete(curso.id);
+    });
+    try {
+      const ref = sedeContenido
+        ? doc(db, 'sedes', sedeContenido.id)
+        : doc(db, 'academias', academia.id);
+      await updateDoc(ref, {
+        cursos_liberados: [...actuales],
+        ultimaActualizacion: hoyIso()
+      });
+      notify(activar ? 'Cursos liberados' : 'Cursos quitados');
     } catch (error) {
       notify(`No se pudo actualizar el acceso: ${error.message}`, 'error');
     }
@@ -1093,7 +1157,7 @@ const AcademiasAdminPage = ({ academias = [], sedes = [], usuarios = [] }) => {
                   <section style={a.panel}>
                     <div style={a.panelHead}>
                       <h4 style={a.panelTitle}><VaultIcon name="bookOpen" size={15} /> Instruccionales</h4>
-                      <span style={a.panelMeta}>{cursosScope.size} liberados</span>
+                      <span style={a.panelMeta}>{liberadosCursos} / {totalCursos} liberados</span>
                     </div>
                     <div style={a.searchBoxSmall}>
                       <VaultIcon name="search" size={13} color="#777" />
@@ -1105,20 +1169,67 @@ const AcademiasAdminPage = ({ academias = [], sedes = [], usuarios = [] }) => {
                         style={a.searchInput}
                       />
                     </div>
-                    <div style={a.checkList}>
-                      {busquedaCursos.map((curso) => (
-                        <label key={curso.id} style={a.checkRow}>
-                          <input
-                            type="checkbox"
-                            checked={cursosScope.has(curso.id)}
-                            onChange={() => toggleCurso(curso.id)}
-                          />
-                          <span style={a.checkText}>
-                            <strong>{curso.titulo}</strong>
-                            <small>{curso.autor} · {curso.total} videos</small>
-                          </span>
-                        </label>
+                    <div style={a.filterRow}>
+                      {[
+                        ['todos', `Todos (${totalCursos})`],
+                        ['importados', `Importados (${importadosCursos})`],
+                        ['liberados', `Liberados (${liberadosCursos})`],
+                        ['sin-liberar', `Sin liberar (${sinLiberarCursos})`]
+                      ].map(([id, label]) => (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => setFiltroCursos(id)}
+                          style={filtroCursos === id ? a.filterChipActive : a.filterChip}
+                        >
+                          {label}
+                        </button>
                       ))}
+                    </div>
+                    <div style={a.filterRow}>
+                      <button
+                        type="button"
+                        onClick={() => aplicarVisibles(true)}
+                        disabled={cursosVisibles.length === 0}
+                        style={{ ...a.goldBtn, padding: '6px 9px', fontSize: '0.58rem' }}
+                      >
+                        LIBERAR VISIBLES
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => aplicarVisibles(false)}
+                        disabled={cursosVisibles.length === 0}
+                        style={{ ...a.ghostBtn, padding: '6px 9px', fontSize: '0.58rem' }}
+                      >
+                        QUITAR VISIBLES
+                      </button>
+                    </div>
+                    <div style={a.checkList}>
+                      {cursosVisibles.map((curso) => {
+                        const esTodos = curso.acceso === 'todos';
+                        return (
+                          <label key={curso.id} style={a.checkRow}>
+                            <input
+                              type="checkbox"
+                              checked={cursosScope.has(curso.id) || esTodos}
+                              disabled={esTodos}
+                              onChange={() => toggleCurso(curso.id)}
+                              title={esTodos ? 'Visible para todos los validados' : undefined}
+                            />
+                            <span style={a.checkText}>
+                              <strong>{curso.titulo}</strong>
+                              <small>
+                                {curso.autor} · {curso.total} videos
+                                {curso.dinamico ? ' · IMPORTADO' : ''}
+                                {esTodos ? ' · TODOS' : ''}
+                              </small>
+                            </span>
+                          </label>
+                        );
+                      })}
+                      {cursosVisibles.length === 0 && (
+                        <div style={a.empty}>No hay cursos con este filtro.</div>
+                      )}
                     </div>
                   </section>
 
@@ -1333,6 +1444,9 @@ const a = {
   toolbar: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' },
   searchBox: { flex: '1 1 240px', display: 'flex', alignItems: 'center', gap: '8px', background: '#0a0a0a', border: '1px solid #2a2a2a', borderRadius: '8px', padding: '0 10px', height: '38px' },
   searchBoxSmall: { display: 'flex', alignItems: 'center', gap: '7px', background: '#050505', border: '1px solid #232323', borderRadius: '7px', padding: '0 9px', height: '34px', marginBottom: '8px' },
+  filterRow: { display: 'flex', flexWrap: 'wrap', gap: '5px', margin: '6px 0' },
+  filterChip: { background: '#0d0d0d', border: '1px solid #262626', color: '#888', borderRadius: '999px', padding: '4px 8px', fontSize: '0.58rem', fontWeight: 800, cursor: 'pointer' },
+  filterChipActive: { background: '#d4af37', border: '1px solid #d4af37', color: '#000', borderRadius: '999px', padding: '4px 8px', fontSize: '0.58rem', fontWeight: 800, cursor: 'pointer' },
   searchInput: { flex: 1, minWidth: 0, background: 'transparent', border: 'none', outline: 'none', color: '#fff', fontSize: '0.75rem' },
   healthPill: { border: '1px solid #2a2a2a', borderRadius: '999px', padding: '7px 11px', fontSize: '0.6rem', fontWeight: 800, letterSpacing: '0.5px' },
   layout: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 270px), 1fr))', gap: '14px', alignItems: 'start' },

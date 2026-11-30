@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { db } from '../firebase';
 import { collection, onSnapshot, getDocs, doc, deleteDoc, deleteField, addDoc, writeBatch, updateDoc } from 'firebase/firestore';
 import Swal from 'sweetalert2';
-import { DB_INSTRUCCIONALES } from '../data/instruccionales';
+import { CURSOS } from '../data/vaultIndex';
 import VaultIcon from './VaultIcon';
 import AcademiasAdminPage from './AcademiasAdminPage';
 import MarcasVideoAdminPage from './MarcasVideoAdminPage';
@@ -25,7 +25,7 @@ const notify = (mensaje, tipo = 'success') => {
     });
 };
 
-const AdminPage = ({ onBack }) => {
+const AdminPage = ({ onBack, vaultVersion = 0 }) => {
     const [usuarios, setUsuarios] = useState([]);
     const [tickets, setTickets] = useState([]);
     const [academias, setAcademias] = useState([]);
@@ -46,15 +46,28 @@ const AdminPage = ({ onBack }) => {
 
     const [comprimiendoLogos, setComprimiendoLogos] = useState(false);
 
+    const cursos = useMemo(() => {
+        // vaultVersion invalida el snapshot cuando llegan cursos importados.
+        void vaultVersion;
+        return [...CURSOS];
+    }, [vaultVersion]);
+
     const instruccionalesPorAutor = useMemo(() => {
         const autores = {};
-        Object.keys(DB_INSTRUCCIONALES).forEach(id => {
-            const curso = DB_INSTRUCCIONALES[id];
-            if (!autores[curso.autor]) autores[curso.autor] = [];
-            autores[curso.autor].push({ id, titulo: curso.titulo });
+        cursos.forEach((curso) => {
+            const autor = curso.autor || 'DESCONOCIDO';
+            if (!autores[autor]) autores[autor] = [];
+            autores[autor].push({ id: curso.id, titulo: curso.titulo });
         });
         return autores;
-    }, []);
+    }, [cursos]);
+
+    // Catálogo completo (estáticos + cursosVault) para resolver IDs y chips.
+    const cursosPorId = useMemo(() => {
+        const mapa = new Map();
+        cursos.forEach((curso) => mapa.set(String(curso.id), curso));
+        return mapa;
+    }, [cursos]);
 
     useEffect(() => {
         const unsubUsuarios = onSnapshot(collection(db, 'usuarios'), (snap) => {
@@ -136,9 +149,10 @@ const AdminPage = ({ onBack }) => {
             { label: 'Academias sin sedes afiliadas', value: academiasSinSedes, ok: academiasSinSedes === 0 },
             { label: 'Sedes sin academia asociada', value: sedesSinAcademia, ok: sedesSinAcademia === 0 },
             { label: 'Tickets de soporte abiertos', value: tickets.length, ok: tickets.length === 0 },
-            { label: 'Cursos en el catálogo', value: Object.keys(DB_INSTRUCCIONALES).length, ok: true }
+            { label: 'Cursos en el catálogo', value: cursos.length, ok: true },
+            { label: 'Cursos importados', value: cursos.filter((curso) => curso.dinamico).length, ok: true }
         ];
-    }, [usuarios, academias, sedes, tickets]);
+    }, [usuarios, academias, sedes, tickets, cursos]);
 
     const copiarTexto = async (texto, mensajeExito = 'Copiado al portapapeles') => {
         try {
@@ -545,6 +559,7 @@ const AdminPage = ({ onBack }) => {
                                             key={`${u.id}-${u.academiaId || ''}-${u.sedeId || ''}`}
                                             user={u}
                                             autores={instruccionalesPorAutor}
+                                            cursosPorId={cursosPorId}
                                             academias={academias}
                                             sedes={sedes}
                                             onUpdate={(data) => handleAction(u.id, 'usuarios', 'update', data)}
@@ -569,6 +584,7 @@ const AdminPage = ({ onBack }) => {
                                     academias={academias}
                                     sedes={sedes}
                                     usuarios={usuarios}
+                                    vaultVersion={vaultVersion}
                                 />
                             </div>
                         )}
@@ -805,7 +821,7 @@ const StatCard = ({ label, value, icon, color, onClick }) => (
     </div>
 );
 
-const UserRow = ({ user, autores = {}, academias = [], sedes = [], onUpdate, onDelete }) => {
+const UserRow = ({ user, autores = {}, cursosPorId = new Map(), academias = [], sedes = [], onUpdate, onDelete }) => {
     const [isExpanded, setIsExpanded] = useState(false);
     const [selectedCourse, setSelectedCourse] = useState('');
     const [localAcademiaId, setLocalAcademiaId] = useState(user.academiaId || '');
@@ -823,8 +839,8 @@ const UserRow = ({ user, autores = {}, academias = [], sedes = [], onUpdate, onD
     const tieneCambiosDeIds = localAcademiaId !== (user.academiaId || '') || localSedeId !== (user.sedeId || '');
 
     const handleLiberarTodo = async () => {
-        if (!autores || Object.keys(autores).length === 0) return notify('No hay catálogo cargado.', 'error');
-        const todosLosIds = Object.values(autores).flat().map(curso => curso.id);
+        if (!cursosPorId || cursosPorId.size === 0) return notify('No hay catálogo cargado.', 'error');
+        const todosLosIds = Array.from(cursosPorId.keys());
         const result = await Swal.fire({
             title: '¿Liberar Vault?',
             text: `Acceso a ${todosLosIds.length} cursos para ${user.nombre || user.email}.`,
@@ -951,7 +967,7 @@ const UserRow = ({ user, autores = {}, academias = [], sedes = [], onUpdate, onD
                     <div style={s.courseChips}>
                         {user.cursos_liberados?.length > 0 ? user.cursos_liberados.map(c => (
                             <span key={c} style={s.chip}>
-                                {DB_INSTRUCCIONALES[c]?.titulo || c}
+                                {cursosPorId.get(String(c))?.titulo || c}
                                 <button
                                     type="button"
                                     onClick={() => onUpdate({ cursos_liberados: user.cursos_liberados.filter(id => id !== c) })}

@@ -872,7 +872,7 @@ export default function App() {
 
       case 'admin':
         if (userRole === 'admin') {
-          return <AdminPage onBack={() => navegar('hub')} />;
+          return <AdminPage onBack={() => navegar('hub')} vaultVersion={vaultVersion} />;
         }
         return (
           <HubPage
