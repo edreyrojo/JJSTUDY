@@ -38,6 +38,45 @@ const hoyIso = () => new Date().toISOString();
 
 const normalizarOpcion = (valor = '') => String(valor).trim().toUpperCase();
 
+const muestrearVideos = (videos = [], cantidad = 4) => {
+  if (videos.length <= cantidad) return videos;
+  const elegidos = [0, 1 / 3, 2 / 3, 1].map((factor) => (
+    videos[Math.round((videos.length - 1) * factor)]
+  ));
+  const vistos = new Set();
+  return elegidos.filter((video) => {
+    if (!video || vistos.has(video.id)) return false;
+    vistos.add(video.id);
+    return true;
+  });
+};
+
+const VideoThumb = ({ video }) => {
+  const [error, setError] = useState(false);
+  const miniatura = `https://drive.google.com/thumbnail?id=${encodeURIComponent(video.id)}&sz=w200`;
+  return (
+    <a
+      href={`https://drive.google.com/file/d/${video.id}/view`}
+      target="_blank"
+      rel="noreferrer"
+      style={s.thumbLink}
+      title={`${video.nombre} · abrir en Drive`}
+    >
+      {error ? (
+        <span style={s.thumbFallback}><VaultIcon name="play" size={14} color="#777" /></span>
+      ) : (
+        <img
+          src={miniatura}
+          alt=""
+          loading="lazy"
+          style={s.thumbImg}
+          onError={() => setError(true)}
+        />
+      )}
+    </a>
+  );
+};
+
 const MultiSelect = ({ label, value, onChange, options, placeholder }) => {
   const [texto, setTexto] = useState('');
   const [abierto, setAbierto] = useState(false);
@@ -781,6 +820,15 @@ const ImportarVaultPage = () => {
                     <strong>{nombre}</strong>
                     <span>{lista.length} video(s)</span>
                   </div>
+                  <div style={s.thumbStrip}>
+                    {muestrearVideos(lista).map((video) => (
+                      <VideoThumb key={video.id} video={video} />
+                    ))}
+                    {lista.length > 4 && (
+                      <span style={s.thumbMore}>+{lista.length - 4}</span>
+                    )}
+                  </div>
+                  <p style={s.thumbHint}>Muestra de miniaturas para identificar GI / NO GI y el tipo de contenido.</p>
                   {lista.map((video) => (
                     <div key={video.id} style={s.videoRow}>
                       <input
@@ -1077,6 +1125,12 @@ const s = {
   empty: { textAlign: 'center', padding: '38px 16px', color: '#777', border: '1px dashed #242424', borderRadius: '10px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '7px', fontSize: '0.7rem' },
   volume: { border: '1px solid #1e1e1e', borderRadius: '8px', padding: '8px', marginBottom: '8px', background: '#070707' },
   volumeHead: { display: 'flex', justifyContent: 'space-between', gap: '8px', color: '#d4af37', fontSize: '0.67rem', marginBottom: '6px' },
+  thumbStrip: { display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap', marginBottom: '5px' },
+  thumbLink: { width: '86px', height: '48px', borderRadius: '5px', overflow: 'hidden', border: '1px solid #242424', background: '#050505', display: 'block', flexShrink: 0 },
+  thumbImg: { width: '100%', height: '100%', objectFit: 'cover', display: 'block' },
+  thumbFallback: { width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#080808' },
+  thumbMore: { width: '42px', height: '48px', borderRadius: '5px', border: '1px solid #242424', background: '#0d0d0d', color: '#777', fontSize: '0.58rem', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+  thumbHint: { margin: '0 0 6px', color: '#5f5f5f', fontSize: '0.55rem', lineHeight: 1.35 },
   videoRow: { display: 'flex', alignItems: 'center', gap: '7px', padding: '5px 0', borderTop: '1px solid #151515' },
   videoName: { flex: 1, minWidth: 0, background: '#0b0b0b', border: '1px solid #242424', color: '#ddd', borderRadius: '5px', padding: '6px 7px', fontSize: '0.68rem', outline: 'none' },
   videoTime: { color: '#888', fontSize: '0.6rem', fontVariantNumeric: 'tabular-nums', flexShrink: 0 },
