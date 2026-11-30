@@ -854,6 +854,20 @@ const ImportarVaultPage = () => {
                   : 'Todos los usuarios validados podrán abrirlo desde el Mapa y la Búsqueda.'}
                 {' '}Si hay varias subcarpetas, sus volúmenes se muestran siempre para separar el contenido.
               </p>
+              <div style={s.importBar}>
+                <span style={s.meta}>
+                  {seleccionados.length} de {videos.length} video(s) seleccionados
+                </span>
+                <button
+                  type="button"
+                  onClick={importar}
+                  disabled={importando || seleccionados.length === 0}
+                  style={s.goldBtn}
+                >
+                  <VaultIcon name={importando ? 'clock' : 'check'} size={13} />
+                  {importando ? 'IMPORTANDO...' : `IMPORTAR ${seleccionados.length} VIDEO(S)`}
+                </button>
+              </div>
             </>
           )}
         </section>
@@ -901,12 +915,10 @@ const ImportarVaultPage = () => {
                   ))}
                 </div>
               ))}
-              <div style={s.actions}>
-                <button type="button" onClick={importar} disabled={importando || seleccionados.length === 0} style={s.goldBtn}>
-                  <VaultIcon name={importando ? 'clock' : 'check'} size={13} />
-                  {importando ? 'IMPORTANDO...' : `IMPORTAR ${seleccionados.length} VIDEO(S)`}
-                </button>
-              </div>
+              <p style={s.help}>
+                Revisa y ajusta los nombres aquí. La importación se confirma desde
+                el panel izquierdo.
+              </p>
             </>
           )}
         </section>
@@ -1152,6 +1164,7 @@ const s = {
   help: { margin: '4px 0 8px', color: '#777', fontSize: '0.65rem', lineHeight: 1.45 },
   textarea: { width: '100%', minHeight: '110px', background: '#000', border: '1px solid #333', color: '#fff', borderRadius: '6px', padding: '9px', fontSize: '0.72rem', lineHeight: 1.45, outline: 'none', resize: 'vertical', boxSizing: 'border-box' },
   actions: { display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginTop: '9px' },
+  importBar: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap', marginTop: '12px', paddingTop: '10px', borderTop: '1px solid #222' },
   goldBtn: { display: 'inline-flex', alignItems: 'center', gap: '5px', background: '#d4af37', color: '#000', border: 'none', borderRadius: '7px', padding: '9px 12px', fontSize: '0.64rem', fontWeight: 800, cursor: 'pointer' },
   secondaryBtn: { display: 'inline-flex', alignItems: 'center', gap: '5px', background: 'transparent', border: '1px solid #333', color: '#ccc', borderRadius: '7px', padding: '8px 10px', fontSize: '0.62rem', fontWeight: 700, cursor: 'pointer' },
   modalOverlay: { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.9)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10050, padding: '16px', boxSizing: 'border-box' },
