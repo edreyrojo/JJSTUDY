@@ -24,6 +24,9 @@ registros a medias.
 1. Pega la carpeta o los enlaces.
 2. Pulsa **ESCANEAR DRIVE**.
 3. Revisa la lista:
+   - **Miniaturas de muestra** (hasta 4 por carpeta/volumen) para identificar
+     rápido si es GI / NO GI y el tipo de contenido. Al hacer clic se abre el
+     video en Drive.
    - Nombre detectado (editable).
    - Duración detectada.
    - Volumen/carpeta.
