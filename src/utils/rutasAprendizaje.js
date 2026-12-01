@@ -27,6 +27,13 @@ export const NIVELES = ['Todos', 'Principiante', 'Intermedio', 'Avanzado', 'Comp
 
 export const MODALIDADES = ['AMBOS', 'GI', 'NO GI'];
 
+// Roles que pueden recibir una ruta de forma global, sin asignarla academia
+// por academia. El admin siempre ve todas las rutas.
+export const ROLES_RUTA = [
+    { id: 'profesor', nombre: 'Profesores' },
+    { id: 'instructor', nombre: 'Instructores' }
+];
+
 export const OPCIONES_POSICION = [...POSICIONES.map((p) => p.nombre), POSICION_GENERAL];
 export const OPCIONES_TIPO = [...TIPOS.map((t) => t.nombre), TIPO_GENERAL];
 
@@ -205,6 +212,7 @@ export const crearRutaVacia = () => ({
     color: '#d4af37',
     nivel: 'Todos',
     cursosLiberados: [],
+    rolesVisibles: [],
     secciones: [],
     creadaPor: '',
     creadaEn: '',
@@ -356,6 +364,13 @@ export const puedeVerRuta = (usuario, ruta, asignaciones = []) => {
     if (!usuario || !ruta) return false;
     if (esAdminRutas(usuario)) return true;
     if ((ruta.estado || 'borrador') !== 'publicada') return false;
+
+    // Liberación global por rol: todas las academias, sin asignaciones.
+    const roles = Array.isArray(ruta.rolesVisibles) ? ruta.rolesVisibles : [];
+    if (roles.length > 0) {
+        return roles.includes(usuario.rol);
+    }
+
     return asignaciones.some((a) => a.rutaId === ruta.id && coincideDestino(a, usuario));
 };
 

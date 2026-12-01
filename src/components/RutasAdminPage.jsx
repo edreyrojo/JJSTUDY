@@ -21,6 +21,7 @@ import {
     TIPOS_DESTINO,
     NIVELES,
     MODALIDADES,
+    ROLES_RUTA,
     OPCIONES_POSICION,
     OPCIONES_TIPO,
     crearRutaVacia,
@@ -141,7 +142,13 @@ const RutasAdminPage = ({ onBack, usuario }) => {
             if (playable) acc.total += 1;
             return acc;
         }, { total: 0 });
-        return { ...ruta, _lecciones: progreso.total, _secciones: (ruta.secciones || []).length, _destinos: destinos };
+        return {
+            ...ruta,
+            _lecciones: progreso.total,
+            _secciones: (ruta.secciones || []).length,
+            _destinos: destinos,
+            _roles: Array.isArray(ruta.rolesVisibles) ? ruta.rolesVisibles.length : 0
+        };
     }), [rutas, asignaciones, videosPorId]);
 
     const visibles = useMemo(() => {
@@ -323,6 +330,7 @@ const RutasAdminPage = ({ onBack, usuario }) => {
                 color: draft.color || '#d4af37',
                 nivel: draft.nivel || 'Todos',
                 cursosLiberados: Array.isArray(draft.cursosLiberados) ? draft.cursosLiberados : [],
+                rolesVisibles: Array.isArray(draft.rolesVisibles) ? draft.rolesVisibles : [],
                 secciones: (draft.secciones || []).map((seccion, indice) => ({
                     id: seccion.id || nuevoId(),
                     titulo: String(seccion.titulo || `Sección ${indice + 1}`).trim(),
@@ -371,7 +379,8 @@ const RutasAdminPage = ({ onBack, usuario }) => {
     const publicarRuta = async () => {
         if (!draft) return;
         const destinos = asignaciones.filter((a) => a.rutaId === draft.id).length;
-        if (destinos === 0) {
+        const roles = Array.isArray(draft.rolesVisibles) ? draft.rolesVisibles : [];
+        if (destinos === 0 && roles.length === 0) {
             const res = await Swal.fire({
                 title: 'Publicar sin destinos',
                 text: 'Nadie más podrá verla hasta que asignes un dojo, usuario o profesor. ¿Publicar de todas formas?',
@@ -1018,6 +1027,11 @@ const RutasAdminPage = ({ onBack, usuario }) => {
                                         <span style={s.routeItemMeta}>
                                             <VaultIcon name="users" size={9} /> {ruta._destinos} {ruta._destinos === 1 ? 'destino' : 'destinos'}
                                         </span>
+                                        {ruta._roles > 0 && (
+                                            <span style={s.routeItemMeta}>
+                                                <VaultIcon name="users" size={9} /> GLOBAL POR ROL
+                                            </span>
+                                        )}
                                     </button>
                                 );
                             })}
@@ -1286,6 +1300,16 @@ const TabContenido = ({
                 <select value={draft.nivel || 'Todos'} onChange={(e) => actualizar('nivel', e.target.value)} style={s.input}>
                     {NIVELES.map((nivel) => <option key={nivel} value={nivel}>{nivel}</option>)}
                 </select>
+            </Campo>
+            <Campo
+                label="Visible para"
+                full
+                hint="Si marcas Profesores o Instructores, la ruta se libera a ese rol en todas las academias. No necesitas asignarla por academia."
+            >
+                <RolesSelector
+                    value={draft.rolesVisibles || []}
+                    onChange={(roles) => actualizar('rolesVisibles', roles)}
+                />
             </Campo>
             <Campo label="Descripción" full hint="Explica a quién va dirigida y qué debe lograr el alumno.">
                 <textarea
@@ -1848,6 +1872,16 @@ const TabAjustes = ({ draft, actualizar, metricas, asignacionesRuta, onGuardar, 
                     {TIPOS_RUTA.map((tipo) => <option key={tipo.id} value={tipo.id}>{tipo.nombre}</option>)}
                 </select>
             </Campo>
+            <Campo
+                label="Visible para"
+                full
+                hint="Si marcas Profesores o Instructores, la ruta se libera a ese rol en todas las academias."
+            >
+                <RolesSelector
+                    value={draft.rolesVisibles || []}
+                    onChange={(roles) => actualizar('rolesVisibles', roles)}
+                />
+            </Campo>
         </div>
 
         <div style={s.summaryGrid}>
@@ -2223,6 +2257,36 @@ const ModalPicker = ({
 /* ------------------------------------------------------------------ */
 /* CAMPO                                                               */
 /* ------------------------------------------------------------------ */
+const RolesSelector = ({ value = [], onChange }) => (
+    <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+        {ROLES_RUTA.map((rol) => {
+            const activo = value.includes(rol.id);
+            return (
+                <label
+                    key={rol.id}
+                    style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px',
+                        fontSize: '0.68rem',
+                        color: activo ? '#d4af37' : '#aaa',
+                        cursor: 'pointer'
+                    }}
+                >
+                    <input
+                        type="checkbox"
+                        checked={activo}
+                        onChange={() => onChange(
+                            activo ? value.filter((id) => id !== rol.id) : [...value, rol.id]
+                        )}
+                    />
+                    {rol.nombre}
+                </label>
+            );
+        })}
+    </div>
+);
+
 const Campo = ({ label, required, hint, children, full = false }) => (
     <label style={{ ...s.campo, ...(full ? { gridColumn: '1 / -1' } : {}) }}>
         <span style={s.campoLabel}>
