@@ -225,7 +225,7 @@ const BusquedaPage = ({ onBack, onSelectVideo, styles, usuario, vistos = [], vid
         });
     };
 
-    const expandirTodos = () => setAutoresExpandidos(new Set(grupos.map((grupo) => grupo.autor)));
+    const expandirTodos = () => setAutoresExpandidos(new Set(gruposVisibles.map((grupo) => grupo.autor)));
     const contraerTodos = () => setAutoresExpandidos(new Set());
 
     const abrirTecnica = (t) => {
