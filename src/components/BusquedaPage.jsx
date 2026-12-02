@@ -241,8 +241,10 @@ const BusquedaPage = ({ onBack, onSelectVideo, styles, usuario, vistos = [], vid
 
     const etiquetasVisibles = verTodasEtiquetas ? FACETAS.ETIQUETAS : FACETAS.ETIQUETAS.slice(0, 22);
     const hayGruposGrandes = gruposVisibles.some((grupo) => grupo.items.length > 2);
+    const estaExpandido = (grupo) => autoresExpandidos.has(grupo.autor)
+        || Boolean(filtros.autor && grupo.autor === filtros.autor);
     const todosExpandidos = gruposVisibles.length > 0
-        && gruposVisibles.every((grupo) => grupo.items.length <= 2 || autoresExpandidos.has(grupo.autor));
+        && gruposVisibles.every((grupo) => grupo.items.length <= 2 || estaExpandido(grupo));
 
     const renderTecnica = (t) => {
         const visto = vistos.includes(t.id);
@@ -516,8 +518,8 @@ const BusquedaPage = ({ onBack, onSelectVideo, styles, usuario, vistos = [], vid
                         })}
 
                         {gruposVisibles.map((grupo) => {
-                            const expandido = autoresExpandidos.has(grupo.autor)
-                                || (filtros.autor && grupo.autor === filtros.autor);
+                            const forzadoPorFiltro = Boolean(filtros.autor && grupo.autor === filtros.autor);
+                            const expandido = estaExpandido(grupo);
                             const items = expandido ? grupo.items : grupo.items.slice(0, 2);
                             return (
                                 <section
@@ -537,7 +539,7 @@ const BusquedaPage = ({ onBack, onSelectVideo, styles, usuario, vistos = [], vid
                                                 {grupo.items.length} video{grupo.items.length === 1 ? '' : 's'}
                                             </span>
                                         </span>
-                                        {grupo.items.length > 2 && (
+                                        {grupo.items.length > 2 && !forzadoPorFiltro && (
                                             <button
                                                 type="button"
                                                 onClick={() => toggleAutor(grupo.autor)}
